@@ -510,6 +510,49 @@ class ComprehensiveGoldSpec
     )
   )
 
+  path("/expressions", description = "Arithmetic expressions", summary = "Expressions")(
+    supports(
+      GET,
+      description = "A sample expression tree",
+      summary = "Get expression",
+      operationId = "getExpression",
+      tags = Seq("Expressions")
+    )(
+      onRequest()
+        .respondsWith[Expr](OK, description = "An expression that refers to itself through its subtypes")
+        .assert { ctx =>
+          nextResponse = jsonResponse(OK, (Expr.Add(Expr.Lit(1), Expr.Add(Expr.Lit(2), Expr.Lit(3))): Expr).asJson.noSpaces)
+          ctx.performRequest(routes)
+        }
+    )
+  )
+
+  path("/graphs", description = "Graphs and folders", summary = "Graphs")(
+    supports(
+      GET,
+      description = "A graph whose nodes carry metadata, next to folders and files that refer to each other",
+      summary = "Get graph",
+      operationId = "getGraph",
+      tags = Seq("Graphs")
+    )(
+      onRequest()
+        .respondsWith[Graph](OK, description = "The graph")
+        .assert { ctx =>
+          val folder = Folder("docs", Seq(FileEntry("readme.md", None)))
+          val graph  = Graph(GraphNode(1L, NodeMeta("root", 1), Seq(GraphNode(2L, NodeMeta("leaf", 2), Nil))), folder)
+          nextResponse = jsonResponse(OK, graph.asJson.noSpaces)
+          ctx.performRequest(routes)
+        },
+      onRequest()
+        .respondsWith[TreeError](BadRequest, description = "The graph has a cycle")
+        .assert { ctx =>
+          val error = TreeError("INVALID_GRAPH", "The graph has a cycle", Seq(TreeError("CYCLE", "Node 2 points back to node 1", Nil)))
+          nextResponse = jsonResponse(BadRequest, error.asJson.noSpaces)
+          ctx.performRequest(routes)
+        }
+    )
+  )
+
   // An admin namespace: two named sub-resources under one non-version prefix, HTTP Basic
   // protected — exercises the folder-per-area split for non-version namespaces and captures a
   // basic-auth security scheme.
@@ -871,6 +914,106 @@ object ComprehensiveGoldSpec {
     implicit val encoder: Encoder[PaymentReceipt] =
       Encoder.forProduct3("orderId", "method", "reference")(r => (r.orderId, r.method, r.reference))
     implicit val decoder: Decoder[PaymentReceipt] = Decoder.forProduct3("orderId", "method", "reference")(PaymentReceipt.apply)
+  }
+
+  sealed trait Expr
+  object Expr {
+    final case class Lit(value: Int)              extends Expr
+    final case class Add(left: Expr, right: Expr) extends Expr
+
+    implicit val schema: Schema[Expr] = Schema.derivedSum[Expr](SumEncoding.Discriminator("op"))
+
+    implicit val encoder: Encoder[Expr] = new Encoder[Expr] {
+      def apply(expr: Expr): Json = expr match {
+        case Lit(value)       => Json.obj("op" -> "Lit".asJson, "value" -> value.asJson)
+        case Add(left, right) => Json.obj("op" -> "Add".asJson, "left" -> apply(left), "right" -> apply(right))
+      }
+    }
+
+    implicit val decoder: Decoder[Expr] = new Decoder[Expr] {
+      def apply(c: HCursor): Decoder.Result[Expr] =
+        c.downField("op").as[String].flatMap {
+          case "Lit" => c.downField("value").as[Int].map(Lit(_))
+          case "Add" =>
+            for {
+              left  <- c.downField("left").as[Expr](this)
+              right <- c.downField("right").as[Expr](this)
+            } yield Add(left, right)
+          case other => Left(DecodingFailure(s"unknown op $other", c.history))
+        }
+    }
+  }
+
+  final case class NodeMeta(label: String, weight: Int)
+  final case class GraphNode(id: Long, meta: NodeMeta, children: Seq[GraphNode])
+  object GraphNode {
+    implicit val encoder: Encoder[GraphNode] = new Encoder[GraphNode] {
+      def apply(n: GraphNode): Json =
+        Json.obj(
+          "id"       -> n.id.asJson,
+          "meta"     -> Json.obj("label" -> n.meta.label.asJson, "weight" -> n.meta.weight.asJson),
+          "children" -> Json.fromValues(n.children.map(apply))
+        )
+    }
+    implicit val decoder: Decoder[GraphNode] = new Decoder[GraphNode] {
+      def apply(c: HCursor): Decoder.Result[GraphNode] =
+        for {
+          id       <- c.downField("id").as[Long]
+          label    <- c.downField("meta").downField("label").as[String]
+          weight   <- c.downField("meta").downField("weight").as[Int]
+          children <- c.downField("children").as[Seq[GraphNode]](Decoder.decodeSeq(this))
+        } yield GraphNode(id, NodeMeta(label, weight), children)
+    }
+  }
+
+  final case class Folder(name: String, files: Seq[FileEntry])
+  final case class FileEntry(name: String, parent: Option[Folder])
+  object Folder {
+    implicit val encoder: Encoder[Folder] = new Encoder[Folder] {
+      def apply(f: Folder): Json =
+        Json.obj(
+          "name"  -> f.name.asJson,
+          "files" -> Json.fromValues(f.files.map(e => Json.obj("name" -> e.name.asJson, "parent" -> e.parent.fold(Json.Null)(apply))))
+        )
+    }
+    implicit val decoder: Decoder[Folder] = new Decoder[Folder] {
+      def apply(c: HCursor): Decoder.Result[Folder] = {
+        val self = this
+        val file = new Decoder[FileEntry] {
+          def apply(e: HCursor): Decoder.Result[FileEntry] =
+            for {
+              name   <- e.downField("name").as[String]
+              parent <- e.downField("parent").as[Option[Folder]](Decoder.decodeOption(self))
+            } yield FileEntry(name, parent)
+        }
+        for {
+          name  <- c.downField("name").as[String]
+          files <- c.downField("files").as[Seq[FileEntry]](Decoder.decodeSeq(file))
+        } yield Folder(name, files)
+      }
+    }
+  }
+
+  final case class Graph(root: GraphNode, folder: Folder)
+  object Graph {
+    implicit val encoder: Encoder[Graph] = Encoder.instance(g => Json.obj("root" -> g.root.asJson, "folder" -> g.folder.asJson))
+    implicit val decoder: Decoder[Graph] = Decoder.forProduct2("root", "folder")(Graph.apply)
+  }
+
+  final case class TreeError(code: String, message: String, causes: Seq[TreeError])
+  object TreeError {
+    implicit val encoder: Encoder[TreeError] = new Encoder[TreeError] {
+      def apply(e: TreeError): Json =
+        Json.obj("code" -> e.code.asJson, "message" -> e.message.asJson, "causes" -> Json.fromValues(e.causes.map(apply)))
+    }
+    implicit val decoder: Decoder[TreeError] = new Decoder[TreeError] {
+      def apply(c: HCursor): Decoder.Result[TreeError] =
+        for {
+          code    <- c.downField("code").as[String]
+          message <- c.downField("message").as[String]
+          causes  <- c.downField("causes").as[Seq[TreeError]](Decoder.decodeSeq(this))
+        } yield TreeError(code, message, causes)
+    }
   }
 
   final case class Category(id: Long, name: String, children: Seq[Category])

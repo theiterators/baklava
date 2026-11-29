@@ -446,7 +446,9 @@ class BaklavaDslFormatterOrpc extends BaklavaDslFormatter {
       refs: Map[BaklavaSchemaSerializable, String]
   ): String =
     schema.properties.get(field) match {
-      case Some(prop) if prop.`type` == SchemaType.StringType && prop.`enum`.isEmpty && refs.contains(schema) =>
+      case Some(prop)
+          if prop.`type` == SchemaType.StringType && prop.`enum`.isEmpty &&
+            refs.get(schema).exists(name => renderer.explicitType(schema, name).isEmpty) =>
         val narrowedProp = prop.copy(format = None, `enum` = Some(Set(code)))
         s"${renderer.zod(schema)}.extend({${renderer.tsObjectKey(field)}: ${renderer.zod(narrowedProp)}})"
       case _ => renderer.zod(withLiteralDiscriminator(schema, field, code))

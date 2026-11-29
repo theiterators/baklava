@@ -30,6 +30,15 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
   /** className → tags whose endpoints reference it (transitively). */
   private val usageByTag: Map[String, Set[String]] = collectUsageByTag(calls)
 
+  private val codecClasses: Set[String] = {
+    @scala.annotation.tailrec
+    def close(classes: Set[String]): Set[String] = {
+      val reached = classes ++ classes.flatMap(directRefs.getOrElse(_, Set.empty)).filter(caseClassBody.contains)
+      if (reached == classes) classes else close(reached)
+    }
+    close(recursiveClasses.filter(caseClassBody.contains))
+  }
+
   /** Classes used by two or more tags → `common/dtos.scala`. */
   private val sharedClasses: Set[String] =
     usageByTag.collect { case (name, tags) if tags.size >= 2 => name }.toSet
@@ -67,7 +76,7 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
   private def renderCaseClass(cls: String): String = {
     val name       = scalaSafeIdent(cls)
     val definition = s"final case class $name(${caseClassBody(cls)})"
-    if (!recursiveClasses.contains(cls)) definition
+    if (!codecClasses.contains(cls)) definition
     else
       s"""$definition
          |
@@ -625,8 +634,8 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
        |the raw `Either[String, String]` response, so you can still use them without circe.
        |
        |Fields whose type is a sum type (a sealed trait, an `Either`) are typed as `io.circe.Json`.
-       |A case class that refers to itself gets a companion with a `deriveCodec` instance, since
-       |`generic.auto` cannot derive recursive types on Scala 3.
+       |A case class that refers to itself, and every case class it reaches, gets a companion with a
+       |`deriveCodec` instance, since `generic.auto` cannot derive recursive types on Scala 3.
        |
        |## Dependencies
        |

@@ -249,6 +249,83 @@
       ]
     },
     {
+      "name" : "Expressions",
+      "item" : [
+        {
+          "name" : "Get expression",
+          "request" : {
+            "method" : "GET",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/expressions",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "expressions"
+              ]
+            },
+            "description" : "A sample expression tree"
+          },
+          "response" : [
+            {
+              "name" : "An expression that refers to itself through its subtypes",
+              "status" : "OK",
+              "code" : 200,
+              "header" : [
+              ],
+              "body" : "{\"op\":\"Add\",\"left\":{\"op\":\"Lit\",\"value\":1},\"right\":{\"op\":\"Add\",\"left\":{\"op\":\"Lit\",\"value\":2},\"right\":{\"op\":\"Lit\",\"value\":3}}}",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name" : "Graphs",
+      "item" : [
+        {
+          "name" : "Get graph",
+          "request" : {
+            "method" : "GET",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/graphs",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "graphs"
+              ]
+            },
+            "description" : "A graph whose nodes carry metadata, next to folders and files that refer to each other"
+          },
+          "response" : [
+            {
+              "name" : "The graph",
+              "status" : "OK",
+              "code" : 200,
+              "header" : [
+              ],
+              "body" : "{\"root\":{\"id\":1,\"meta\":{\"label\":\"root\",\"weight\":1},\"children\":[{\"id\":2,\"meta\":{\"label\":\"leaf\",\"weight\":2},\"children\":[]}]},\"folder\":{\"name\":\"docs\",\"files\":[{\"name\":\"readme.md\",\"parent\":null}]}}",
+              "_postman_previewlanguage" : "json"
+            },
+            {
+              "name" : "The graph has a cycle",
+              "status" : "Bad Request",
+              "code" : 400,
+              "header" : [
+              ],
+              "body" : "{\"code\":\"INVALID_GRAPH\",\"message\":\"The graph has a cycle\",\"causes\":[{\"code\":\"CYCLE\",\"message\":\"Node 2 points back to node 1\",\"causes\":[]}]}",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name" : "Payments",
       "item" : [
         {

@@ -32,8 +32,8 @@ raw `bodyJson: String` input. Endpoints whose 2xx response isn't a named JSON sc
 the raw `Either[String, String]` response, so you can still use them without circe.
 
 Fields whose type is a sum type (a sealed trait, an `Either`) are typed as `io.circe.Json`.
-A case class that refers to itself gets a companion with a `deriveCodec` instance, since
-`generic.auto` cannot derive recursive types on Scala 3.
+A case class that refers to itself, and every case class it reaches, gets a companion with a
+`deriveCodec` instance, since `generic.auto` cannot derive recursive types on Scala 3.
 
 ## Dependencies
 

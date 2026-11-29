@@ -212,6 +212,99 @@ paths:
                       name: Science
                       children: []
       security: []
+  /expressions:
+    summary: Expressions
+    description: Arithmetic expressions
+    get:
+      tags:
+      - Expressions
+      summary: Get expression
+      description: A sample expression tree
+      operationId: getExpression
+      responses:
+        "200":
+          description: An expression that refers to itself through its subtypes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expr"
+              examples:
+                An expression that refers to itself through its subtypes:
+                  value:
+                    op: Add
+                    left:
+                      op: Lit
+                      value: 1
+                    right:
+                      op: Add
+                      left:
+                        op: Lit
+                        value: 2
+                      right:
+                        op: Lit
+                        value: 3
+      security: []
+  /graphs:
+    summary: Graphs
+    description: Graphs and folders
+    get:
+      tags:
+      - Graphs
+      summary: Get graph
+      description: "A graph whose nodes carry metadata, next to folders and files\
+        \ that refer to each other"
+      operationId: getGraph
+      responses:
+        "200":
+          description: The graph
+          content:
+            application/json:
+              schema:
+                required:
+                - folder
+                - root
+                type: object
+                properties:
+                  root:
+                    $ref: "#/components/schemas/GraphNode"
+                  folder:
+                    $ref: "#/components/schemas/Folder"
+                x-class: Graph
+              examples:
+                The graph:
+                  value:
+                    root:
+                      id: 1
+                      meta:
+                        label: root
+                        weight: 1
+                      children:
+                      - id: 2
+                        meta:
+                          label: leaf
+                          weight: 2
+                        children: []
+                    folder:
+                      name: docs
+                      files:
+                      - name: readme.md
+                        parent: null
+        "400":
+          description: The graph has a cycle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TreeError"
+              examples:
+                The graph has a cycle:
+                  value:
+                    code: INVALID_GRAPH
+                    message: The graph has a cycle
+                    causes:
+                    - code: CYCLE
+                      message: Node 2 points back to node 1
+                      causes: []
+      security: []
   /health:
     summary: Health
     description: Liveness probe
@@ -1303,6 +1396,22 @@ paths:
       - apiKey: []
 components:
   schemas:
+    Add:
+      required:
+      - left
+      - op
+      - right
+      type: object
+      properties:
+        left:
+          $ref: "#/components/schemas/Expr"
+        right:
+          $ref: "#/components/schemas/Expr"
+        op:
+          type: string
+          enum:
+          - Add
+      x-class: Add
     BankTransfer:
       required:
       - iban
@@ -1362,6 +1471,96 @@ components:
           items:
             $ref: "#/components/schemas/Category"
       x-class: Category
+    Expr:
+      discriminator:
+        propertyName: op
+        mapping:
+          Add: "#/components/schemas/Add"
+          Lit: "#/components/schemas/Lit"
+      oneOf:
+      - $ref: "#/components/schemas/Add"
+      - $ref: "#/components/schemas/Lit"
+      x-class: Expr
+    Folder:
+      required:
+      - files
+      - name
+      type: object
+      properties:
+        name:
+          type: string
+        files:
+          type: array
+          items:
+            required:
+            - name
+            type: object
+            properties:
+              name:
+                type: string
+              parent:
+                nullable: true
+                allOf:
+                - $ref: "#/components/schemas/Folder"
+            x-class: FileEntry
+      x-class: Folder
+    GraphNode:
+      required:
+      - children
+      - id
+      - meta
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meta:
+          required:
+          - label
+          - weight
+          type: object
+          properties:
+            label:
+              type: string
+            weight:
+              type: integer
+              format: int32
+          x-class: NodeMeta
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNode"
+      x-class: GraphNode
+    Lit:
+      required:
+      - op
+      - value
+      type: object
+      properties:
+        value:
+          type: integer
+          format: int32
+        op:
+          type: string
+          enum:
+          - Lit
+      x-class: Lit
+    TreeError:
+      required:
+      - causes
+      - code
+      - message
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        causes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TreeError"
+      x-class: TreeError
   securitySchemes:
     basicAuth:
       type: http

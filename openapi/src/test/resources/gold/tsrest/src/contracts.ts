@@ -3,6 +3,8 @@ import { adminConfig } from "./admin/config.contract";
 import { adminLoggers } from "./admin/loggers.contract";
 import { auth } from "./auth.contract";
 import { categories } from "./categories.contract";
+import { expressions } from "./expressions.contract";
+import { graphs } from "./graphs.contract";
 import { health } from "./health.contract";
 import { me } from "./me.contract";
 import { payments } from "./payments.contract";
@@ -17,6 +19,8 @@ export const contracts = initContract().router({
   },
   auth,
   categories,
+  expressions,
+  graphs,
   health,
   me,
   payments,

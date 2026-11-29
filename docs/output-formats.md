@@ -532,7 +532,7 @@ Endpoints with a request body emit `.contentType(...)` honoring the content-type
 | `Map[K, V]` | `Map[String, V]` |
 | `Option[T]` | Field becomes `Option[T] = None` |
 | Sum type, `Either[A, B]` | `io.circe.Json` |
-| Recursive case class | Case class whose companion holds a `deriveCodec` instance (circe's `generic.auto` cannot derive recursive types on Scala 3) |
+| Recursive case class | Case class whose companion holds a `deriveCodec` instance, as do the companions of the case classes it reaches (circe's `generic.auto` cannot derive recursive types on Scala 3) |
 
 ### Configuration
 
