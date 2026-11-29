@@ -47,6 +47,8 @@ trait Schema[T] {
 
   def recursionKey: AnyRef = this
 
+  def typeName: String = className
+
   def withDescription(_description: String): Schema[T] = new Schema.Delegating[T](this, required, nullable) {
     val default: Option[T]          = Schema.this.default
     val description: Option[String] = Some(_description)
@@ -234,17 +236,20 @@ object Schema extends SchemaDerivation with SchemaDefaults {
     override def oneOf: Seq[Schema[?]]                         = underlying.oneOf
     override def discriminator: Option[SchemaDiscriminator]    = underlying.discriminator
     override def recursionKey: AnyRef                          = underlying.recursionKey
+    override def typeName: String                              = underlying.typeName
   }
 
   def oneOfSchema[T](
       className: String,
       alternatives: => Seq[Schema[?]],
       discriminator: Option[SchemaDiscriminator] = None,
-      `type`: SchemaType = SchemaType.ObjectType
+      `type`: SchemaType = SchemaType.ObjectType,
+      typeName: Option[String] = None
   ): Schema[T] = {
     val _className     = className
     val _discriminator = discriminator
     val _type          = `type`
+    val _typeName      = typeName.getOrElse(className)
     new Schema[T] {
       val className: String                                   = _className
       val `type`: SchemaType                                  = _type
@@ -258,6 +263,7 @@ object Schema extends SchemaDerivation with SchemaDefaults {
       val description: Option[String]                         = None
       override lazy val oneOf: Seq[Schema[?]]                 = alternatives
       override val discriminator: Option[SchemaDiscriminator] = _discriminator
+      override val typeName: String                           = _typeName
     }
   }
 

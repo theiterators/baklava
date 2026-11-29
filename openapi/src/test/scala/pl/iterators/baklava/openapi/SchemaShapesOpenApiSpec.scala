@@ -24,6 +24,17 @@ object SchemaShapesOpenApiFixtures {
 
   final case class Category(name: String, children: List[Category], parent: Option[Category])
 
+  object v1 {
+    final case class Node(id: Int, children: List[Node])
+  }
+  object v2 {
+    final case class Node(label: String, next: Option[Node])
+  }
+  object v3 {
+    final case class Node(flag: Boolean)
+  }
+  final case class Namesakes(first: v1.Node, second: v2.Node, plain: v3.Node)
+
   sealed trait Chain
   final case class Link(label: String, next: Option[Link]) extends Chain
   case object End                                          extends Chain
@@ -111,6 +122,42 @@ class SchemaShapesOpenApiSpec extends AnyFunSpec with Matchers {
       val tagged = component(openAPI, "Link2").asInstanceOf[ComposedSchema]
       tagged.getAllOf.asScala.head.get$ref shouldBe "#/components/schemas/Link"
       tagged.getAllOf.asScala(1).getProperties.get("type").getEnum.asScala shouldBe Seq("Link")
+    }
+  }
+
+  describe("recursive types that share a class name") {
+    val openAPI = generate(body(implicitly[Schema[Namesakes]]))
+    val schema  = requestSchema(openAPI)
+
+    it("get a component each, the second under a numbered name, and their references stay apart") {
+      openAPI.getComponents.getSchemas.keySet.asScala shouldBe Set("Node", "Node2")
+      val first  = schema.getProperties.get("first").get$ref.stripPrefix("#/components/schemas/")
+      val second = schema.getProperties.get("second").get$ref.stripPrefix("#/components/schemas/")
+      Set(first, second) shouldBe Set("Node", "Node2")
+      component(openAPI, first).getProperties.get("children").getItems.get$ref shouldBe s"#/components/schemas/$first"
+      component(openAPI, second).getProperties.get("next").asInstanceOf[ComposedSchema].getAllOf.asScala.head.get$ref shouldBe
+      s"#/components/schemas/$second"
+    }
+
+    it("leave a non-recursive type with the same class name inline") {
+      schema.getProperties.get("plain").get$ref shouldBe null
+      schema.getProperties.get("plain").getProperties.keySet.asScala shouldBe Set("flag")
+    }
+
+    it("still resolve call files written before type names were recorded, by class name") {
+      def legacy(node: BaklavaSchemaSerializable): BaklavaSchemaSerializable =
+        node.copy(
+          typeName = None,
+          ref = node.ref.map(_ => node.className),
+          properties = node.properties.map { case (k, v) => k -> legacy(v) },
+          items = node.items.map(legacy),
+          oneOf = node.oneOf.map(legacy)
+        )
+      val call    = body(implicitly[Schema[Category]])
+      val old     = call.copy(request = call.request.copy(bodySchema = call.request.bodySchema.map(legacy)))
+      val openAPI = generate(old)
+      requestSchema(openAPI).get$ref shouldBe "#/components/schemas/Category"
+      component(openAPI, "Category").getProperties.get("children").getItems.get$ref shouldBe "#/components/schemas/Category"
     }
   }
 

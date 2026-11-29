@@ -16,9 +16,9 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
 
   def convert(baklavaSchema: BaklavaSchemaSerializable): Schema[?] =
     baklavaSchema.ref match {
-      case Some(target)                        => referenceTo(definitionNameOf(target), baklavaSchema)
+      case Some(target)                        => referenceTo(definitionNameOf(target, baklavaSchema.className), baklavaSchema)
       case None if isDefinition(baklavaSchema) =>
-        val name = definitionNameOf(baklavaSchema.className)
+        val name = definitionNameOf(baklavaSchema.key, baklavaSchema.className)
         if (!registered.contains(name)) {
           registered(name) = new Schema[String]()
           registered(name) = inlined(asDefinition(baklavaSchema))
@@ -28,13 +28,13 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
     }
 
   private def isDefinition(baklavaSchema: BaklavaSchemaSerializable): Boolean =
-    refTargets.contains(baklavaSchema.className) && (baklavaSchema.properties.nonEmpty || baklavaSchema.oneOf.nonEmpty)
+    refTargets.contains(baklavaSchema.key) && (baklavaSchema.properties.nonEmpty || baklavaSchema.oneOf.nonEmpty)
 
   private def asDefinition(baklavaSchema: BaklavaSchemaSerializable): BaklavaSchemaSerializable =
     baklavaSchema.copy(required = true, nullable = false, description = None, default = None)
 
-  private def definitionNameOf(className: String): String =
-    definitionName.getOrElseUpdate(className, uniqueName(className))
+  private def definitionNameOf(key: String, className: String): String =
+    definitionName.getOrElseUpdate(key, uniqueName(className))
 
   private def uniqueName(base: String): String = {
     val taken = registered.keySet ++ definitionName.values ++ taggedName.values
@@ -86,7 +86,7 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
       case None       =>
         val referencedByItself = isDefinition(alternative)
         if (referencedByItself) {
-          definitionNameOf(alternative.className)
+          definitionNameOf(alternative.key, alternative.className)
           ()
         }
         val name = uniqueName(if (alternative.className.nonEmpty) alternative.className else tag)

@@ -30,7 +30,7 @@ object TsSchemaRefs {
     val targets = refs.keys.toSeq.flatMap(refNames).toSet
     targets.toSeq.flatMap { target =>
       refs.toSeq
-        .filter { case (schema, _) => schema.className == target }
+        .filter { case (schema, _) => schema.ref.isEmpty && schema.key == target }
         .sortBy { case (schema, name) => (!(schema.required && !schema.nullable), name) }
         .headOption
         .map { case (_, name) => target -> name }

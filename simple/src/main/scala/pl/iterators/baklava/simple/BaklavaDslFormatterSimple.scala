@@ -410,11 +410,16 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
   }
 
   private def toJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): Json = {
-    val defs        = definitionNodes(baklavaSchema, refTargets(baklavaSchema)).distinctBy(_.className).sortBy(_.className)
-    val definitions =
+    val defs = definitionNodes(baklavaSchema, refTargets(baklavaSchema)).distinctBy(_.key).sortBy(d => (d.className, d.key))
+    implicit val definitionNames: DefinitionNames = DefinitionNames(defs)
+    val definitions                               =
       if (defs.isEmpty) Nil
       else
-        List("definitions" -> Json.obj(defs.map(d => d.className -> nodeToJsonSchemaV7(d.copy(required = true, nullable = false))): _*))
+        List(
+          "definitions" -> Json.obj(
+            defs.map(d => definitionNames.of(d.key) -> nodeToJsonSchemaV7(d.copy(required = true, nullable = false))): _*
+          )
+        )
     val node = nodeToJsonSchemaV7(baklavaSchema).asObject.map(_.toList).getOrElse(Nil)
     Json.fromFields(("$schema" -> Json.fromString("http://json-schema.org/draft-07/schema#")) :: node ++ definitions)
   }
@@ -426,14 +431,19 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
     schema.properties.values.toSeq ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf
 
   private def definitionNodes(schema: BaklavaSchemaSerializable, targets: Set[String]): Seq[BaklavaSchemaSerializable] = {
-    val self = if (schema.ref.isEmpty && targets.contains(schema.className)) Seq(schema) else Seq.empty
+    val self = if (schema.ref.isEmpty && targets.contains(schema.key)) Seq(schema) else Seq.empty
     self ++ children(schema).flatMap(definitionNodes(_, targets))
   }
 
-  private def nodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): Json =
+  private def nodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable)(implicit definitionNames: DefinitionNames): Json =
     baklavaSchema.ref match {
       case Some(target) =>
-        Json.obj("$ref" -> Json.fromString(s"#/definitions/$target"), "description" -> baklavaSchema.description.asJson).deepDropNullValues
+        Json
+          .obj(
+            "$ref"        -> Json.fromString(s"#/definitions/${definitionNames.of(target)}"),
+            "description" -> baklavaSchema.description.asJson
+          )
+          .deepDropNullValues
       case None if baklavaSchema.oneOf.nonEmpty =>
         val (keyword, alternatives) = baklavaSchema.discriminator match {
           case Some(d) =>
@@ -450,7 +460,9 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
       case None => plainNodeToJsonSchemaV7(baklavaSchema)
     }
 
-  private def taggedNode(alternative: BaklavaSchemaSerializable, propertyName: String, tag: String): Json = {
+  private def taggedNode(alternative: BaklavaSchemaSerializable, propertyName: String, tag: String)(implicit
+      definitionNames: DefinitionNames
+  ): Json = {
     val tagProperty = Json.obj("const" -> Json.fromString(tag))
     if (alternative.ref.isEmpty && alternative.oneOf.isEmpty && alternative.`type` == SchemaType.ObjectType)
       plainNodeToJsonSchemaV7(alternative).mapObject { node =>
@@ -471,7 +483,7 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
       )
   }
 
-  private def plainNodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): Json = {
+  private def plainNodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable)(implicit definitionNames: DefinitionNames): Json = {
     Json
       .obj(
         "title" -> (if (baklavaSchema.`type` == SchemaType.ObjectType && baklavaSchema.className.nonEmpty)
@@ -518,4 +530,17 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
     case SchemaType.ObjectType  => "object"
   }
 
+}
+
+final private class DefinitionNames(byKey: Map[String, String]) {
+  def of(key: String): String = byKey.getOrElse(key, key)
+}
+
+private object DefinitionNames {
+  def apply(definitions: Seq[BaklavaSchemaSerializable]): DefinitionNames =
+    new DefinitionNames(definitions.foldLeft(Map.empty[String, String]) { (names, definition) =>
+      val taken = names.values.toSet
+      val name = Iterator.from(1).map(i => if (i == 1) definition.className else s"${definition.className}$i").find(!taken.contains(_)).get
+      names + (definition.key -> name)
+    })
 }

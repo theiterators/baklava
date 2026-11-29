@@ -97,8 +97,11 @@ case class BaklavaSchemaSerializable(
     nullable: Boolean = false,
     oneOf: Seq[BaklavaSchemaSerializable] = Nil,
     discriminator: Option[SchemaDiscriminator] = None,
-    ref: Option[String] = None
-) extends Serializable
+    ref: Option[String] = None,
+    typeName: Option[String] = None
+) extends Serializable {
+  def key: String = typeName.getOrElse(className)
+}
 
 object BaklavaSchemaSerializable {
   def apply[T](schema: Schema[T]): BaklavaSchemaSerializable = serialize(schema, Nil)
@@ -118,7 +121,8 @@ object BaklavaSchemaSerializable {
         default = default,
         description = schema.description,
         nullable = schema.nullable,
-        ref = Some(schema.className)
+        ref = Some(schema.typeName),
+        typeName = typeNameOf(schema)
       )
     else {
       val inner                                               = schema.recursionKey :: ancestors
@@ -137,10 +141,13 @@ object BaklavaSchemaSerializable {
         additionalPropertiesSchema = schema.additionalPropertiesSchema.map(nested),
         nullable = schema.nullable,
         oneOf = schema.oneOf.map(nested),
-        discriminator = schema.discriminator
+        discriminator = schema.discriminator,
+        typeName = typeNameOf(schema)
       )
     }
   }
+
+  private def typeNameOf(schema: Schema[?]): Option[String] = Some(schema.typeName).filter(_ != schema.className)
 
   /** Encode a `Schema[T].default` value as structured JSON rather than `.toString`. Primitive types pick the matching `Json.from…`
     * constructor based on `SchemaType`. Collection/object types have no generic `Encoder[T]` available here, so we fall back to a JSON

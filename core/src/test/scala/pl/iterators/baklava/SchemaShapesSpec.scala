@@ -31,6 +31,14 @@ object SchemaShapesFixtures {
   final case class Done(id: UserId)
   final case class WithEither(plain: Either[String, Int], typed: Either[Problem, Done])
 
+  object v1 {
+    final case class Node(id: Int, children: List[Node])
+  }
+  object v2 {
+    final case class Node(label: String, next: Option[Node])
+  }
+  final case class Tree[A](value: A, children: List[Tree[A]])
+
   object SnakeSchemas extends SchemaDerivation with SchemaDefaults {
     override def transformConstructorName(name: String): String = SchemaNameTransform.snakeCase(name)
   }
@@ -107,12 +115,14 @@ class SchemaShapesSpec extends AnyFunSpec with Matchers {
     it("serialize the back references as refs to the enclosing class") {
       val serialized = BaklavaSchemaSerializable(implicitly[Schema[Category]])
       serialized.ref shouldBe None
+      serialized.typeName shouldBe Some("pl.iterators.baklava.SchemaShapesFixtures.Category")
       serialized.properties("name").`type` shouldBe SchemaType.StringType
       val child = serialized.properties("children").items.get
-      child.ref shouldBe Some("Category")
+      child.ref shouldBe Some(serialized.key)
+      child.className shouldBe "Category"
       child.properties shouldBe empty
       val parent = serialized.properties("parent")
-      parent.ref shouldBe Some("Category")
+      parent.ref shouldBe Some(serialized.key)
       parent.required shouldBe false
       parent.nullable shouldBe true
     }
@@ -120,8 +130,27 @@ class SchemaShapesSpec extends AnyFunSpec with Matchers {
     it("serialize a type that only recurses through another type") {
       val serialized = BaklavaSchemaSerializable(Schema.derivedSum[Expr](SumEncoding.Untagged))
       val add        = serialized.oneOf.find(_.className == "Add").get
-      add.properties("left").ref shouldBe Some("Expr")
+      add.properties("left").ref shouldBe Some(serialized.key)
+      serialized.key shouldBe "pl.iterators.baklava.SchemaShapesFixtures.Expr"
       serialized.oneOf.find(_.className == "Lit").get.properties("value").`type` shouldBe SchemaType.IntegerType
+    }
+  }
+
+  describe("type names") {
+    it("tell apart types that share a class name, including one generic type at different type arguments") {
+      val first  = BaklavaSchemaSerializable(implicitly[Schema[v1.Node]])
+      val second = BaklavaSchemaSerializable(implicitly[Schema[v2.Node]])
+      first.className shouldBe second.className
+      first.key should not be second.key
+      first.properties("children").items.get.ref shouldBe Some(first.key)
+      second.properties("next").ref shouldBe Some(second.key)
+      implicitly[Schema[Tree[Int]]].typeName should not be implicitly[Schema[Tree[String]]].typeName
+    }
+
+    it("default to the class name for hand-written schemas, and are left out of the serialized form then") {
+      Schema.stringSchema.typeName shouldBe "String"
+      BaklavaSchemaSerializable(Schema.stringSchema).typeName shouldBe None
+      implicitly[Schema[Option[v1.Node]]].typeName shouldBe implicitly[Schema[v1.Node]].typeName
     }
   }
 
@@ -176,8 +205,8 @@ class SchemaShapesSpec extends AnyFunSpec with Matchers {
       val recursive = BaklavaSchemaSerializable(implicitly[Schema[Category]])
       val withRefs  = base.copy(request = base.request.copy(bodySchema = Some(recursive)))
       val decoded   = readFromArray[BaklavaSerializableCall](writeToArray(withRefs)).request.bodySchema.get
-      decoded.properties("children").items.get.ref shouldBe Some("Category")
-      decoded.properties("parent").ref shouldBe Some("Category")
+      decoded.properties("children").items.get.ref shouldBe Some(recursive.key)
+      decoded.properties("parent").ref shouldBe Some(recursive.key)
     }
   }
 }

@@ -7,10 +7,14 @@ trait SchemaDerivation extends SchemaDerivationCompat {
   def transformConstructorName(name: String): String = name
 
   // called by the derivation macro
-  def deriveProduct[T](className: String, fields: List[SchemaDerivation.Field]): Schema[T] = {
+  def deriveProduct[T](className: String, fields: List[SchemaDerivation.Field]): Schema[T] = deriveProduct[T](className, className, fields)
+
+  def deriveProduct[T](className: String, typeName: String, fields: List[SchemaDerivation.Field]): Schema[T] = {
     val _className = className
+    val _typeName  = typeName
     new Schema[T] {
       val className: String                       = _className
+      override val typeName: String               = _typeName
       val `type`: SchemaType                      = SchemaType.ObjectType
       val format: Option[String]                  = None
       lazy val properties: Map[String, Schema[?]] = fields.map { field =>
@@ -29,15 +33,19 @@ trait SchemaDerivation extends SchemaDerivationCompat {
     }
   }
 
-  def deriveSum[T](className: String, encoding: SumEncoding, subtypes: List[SchemaDerivation.Subtype]): Schema[T] = {
+  def deriveSum[T](className: String, typeName: String, encoding: SumEncoding, subtypes: List[SchemaDerivation.Subtype]): Schema[T] = {
     val tags = subtypes.map(subtype => transformConstructorName(subtype.name))
     encoding match {
       case SumEncoding.Discriminator(propertyName) =>
-        Schema.oneOfSchema[T](className, subtypes.map(_.schema), Some(SchemaDiscriminator(propertyName, tags)))
+        Schema.oneOfSchema[T](className, subtypes.map(_.schema), Some(SchemaDiscriminator(propertyName, tags)), typeName = Some(typeName))
       case SumEncoding.WrapperObject =>
-        Schema.oneOfSchema[T](className, subtypes.zip(tags).map { case (subtype, tag) => Schema.wrapperObject(tag, subtype.schema) })
+        Schema.oneOfSchema[T](
+          className,
+          subtypes.zip(tags).map { case (subtype, tag) => Schema.wrapperObject(tag, subtype.schema) },
+          typeName = Some(typeName)
+        )
       case SumEncoding.Untagged =>
-        Schema.oneOfSchema[T](className, subtypes.map(_.schema))
+        Schema.oneOfSchema[T](className, subtypes.map(_.schema), typeName = Some(typeName))
     }
   }
 }

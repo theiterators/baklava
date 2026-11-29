@@ -383,7 +383,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
     * they transitively embed.
     */
   private def directReferencesIn(schema: BaklavaSchemaSerializable): Set[String] =
-    schema.ref.toSet ++ schema.oneOf.flatMap(directReferencesIn) ++ directReferencesInNode(schema)
+    schema.ref.map(_ => schema.className).toSet ++ schema.oneOf.flatMap(directReferencesIn) ++ directReferencesInNode(schema)
 
   private def directReferencesInNode(schema: BaklavaSchemaSerializable): Set[String] = schema.`type` match {
     case SchemaType.ObjectType if isNamedInterface(schema) => Set(schema.className)
@@ -513,7 +513,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   private def tsType(schema: BaklavaSchemaSerializable): String =
     schema.ref match {
-      case Some(target)                  => tsSafeIdent(target)
+      case Some(_)                       => tsSafeIdent(schema.className)
       case None if schema.oneOf.nonEmpty => tsUnion(schema)
       case None                          => tsNodeType(schema)
     }

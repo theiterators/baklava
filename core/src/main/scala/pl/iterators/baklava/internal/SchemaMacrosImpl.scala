@@ -95,7 +95,7 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
               import child.Underlying as C
               acc.flatMap(subtypes => deriveNested[C](ctx).map(schema => subtypeExpr[C](schema) :: subtypes))
             }
-            .map(subtypes => sumExpr[A](ctx.self, Expr(Type.shortName[A]), encoding, subtypes.reverse))
+            .map(subtypes => sumExpr[A](ctx.self, Expr(Type.shortName[A]), Expr(Type.plainPrint[A]), encoding, subtypes.reverse))
         }
     }
 
@@ -107,13 +107,14 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
   private def sumExpr[A: Type](
       self: Expr[SchemaDerivation],
       className: Expr[String],
+      typeName: Expr[String],
       encoding: Expr[SumEncoding],
       subtypes: List[Expr[SchemaDerivation.Subtype]]
   ): Expr[Schema[A]] = {
     val list = subtypes.foldRight(Expr.quote(_root_.scala.List.empty[_root_.pl.iterators.baklava.SchemaDerivation.Subtype])) {
       (subtype, acc) => Expr.quote(Expr.splice(subtype) :: Expr.splice(acc))
     }
-    Expr.quote(Expr.splice(self).deriveSum[A](Expr.splice(className), Expr.splice(encoding), Expr.splice(list)))
+    Expr.quote(Expr.splice(self).deriveSum[A](Expr.splice(className), Expr.splice(typeName), Expr.splice(encoding), Expr.splice(list)))
   }
 
   private def deriveStructurally[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] =
@@ -137,6 +138,7 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
 
   private def deriveProductOrObject[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] = {
     val className = Expr(Type.shortName[A])
+    val typeName  = Expr(Type.plainPrint[A])
     CaseClass.parse[A].toOption match {
       case Some(caseClass) =>
         cached[A](ctx) {
@@ -145,10 +147,10 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
             .foldLeft(MIO.pure(List.empty[Expr[SchemaDerivation.Field]])) { (acc, param) =>
               acc.flatMap(fields => deriveField[A](ctx, param).map(_ :: fields))
             }
-            .map(fields => productExpr[A](ctx.self, className, fields.reverse))
+            .map(fields => productExpr[A](ctx.self, className, typeName, fields.reverse))
         }
       case None if Type.isCaseObject[A] || Type.isCaseVal[A] =>
-        cached[A](ctx)(MIO.pure(productExpr[A](ctx.self, className, Nil)))
+        cached[A](ctx)(MIO.pure(productExpr[A](ctx.self, className, typeName, Nil)))
       case None => MIO.pure(None)
     }
   }
@@ -267,12 +269,13 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
   private def productExpr[A: Type](
       self: Expr[SchemaDerivation],
       className: Expr[String],
+      typeName: Expr[String],
       fields: List[Expr[SchemaDerivation.Field]]
   ): Expr[Schema[A]] = {
     val list = fields.foldRight(Expr.quote(_root_.scala.List.empty[_root_.pl.iterators.baklava.SchemaDerivation.Field])) { (field, acc) =>
       Expr.quote(Expr.splice(field) :: Expr.splice(acc))
     }
-    Expr.quote(Expr.splice(self).deriveProduct[A](Expr.splice(className), Expr.splice(list)))
+    Expr.quote(Expr.splice(self).deriveProduct[A](Expr.splice(className), Expr.splice(typeName), Expr.splice(list)))
   }
 
   private def cacheKey[A: Type]: String = s"schema:${Type.plainPrint[A]}"

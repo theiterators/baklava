@@ -716,6 +716,8 @@ implicit val colorSchema: Schema[Color] = new Schema[Color] {
 
 Each schema has a `SchemaType` which maps to OpenAPI types: `StringType`, `IntegerType`, `NumberType`, `BooleanType`, `ArrayType`, `ObjectType`, `NullType`.
 
+A schema also has a `typeName`, which tells apart types that share a class name. Derived schemas set it to the fully qualified type, for example `com.example.v1.Node` or `com.example.Tree[scala.Int]`. A hand-written schema gets its `className` unless you override `typeName`, so override it when the class name alone is ambiguous.
+
 ### Deriving Schemas
 
 Without any setup, a `Schema` for a case class is derived wherever one is needed, e.g. at every `onRequest(body = ...)` and `respondsWith[T]` call site. Each derivation covers the whole type, deriving every nested case class once however many fields refer to it, and uses any instance already in scope for a nested type.

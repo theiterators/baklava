@@ -18,7 +18,9 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
 
   private val recursiveClasses: Set[String] = {
     def refs(schema: BaklavaSchemaSerializable): Seq[String] =
-      schema.ref.toSeq ++ (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).flatMap(refs)
+      schema.ref
+        .map(_ => schema.className)
+        .toSeq ++ (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).flatMap(refs)
     calls.flatMap(c => c.request.bodySchema.toSeq ++ c.response.bodySchema).flatMap(refs).toSet
   }
 
@@ -442,7 +444,7 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
   private def collectDirectRefs(calls: Seq[BaklavaSerializableCall]): Map[String, Set[String]] = {
     val byClassName = scala.collection.mutable.Map.empty[String, Set[String]].withDefaultValue(Set.empty)
     def findTopLevelRef(s: BaklavaSchemaSerializable): Set[String] = s.`type` match {
-      case _ if s.ref.isDefined                         => s.ref.toSet
+      case _ if s.ref.isDefined                         => Set(s.className)
       case SchemaType.ObjectType if isNamedCaseClass(s) => Set(s.className)
       case SchemaType.ObjectType                        => s.additionalPropertiesSchema.toSet.flatMap(findTopLevelRef)
       case SchemaType.ArrayType                         => s.items.toSet.flatMap(findTopLevelRef)
@@ -539,7 +541,7 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
   }
 
   private def scalaType(schema: BaklavaSchemaSerializable): String = schema.`type` match {
-    case _ if schema.ref.isDefined  => scalaSafeIdent(schema.ref.get)
+    case _ if schema.ref.isDefined  => scalaSafeIdent(schema.className)
     case _ if schema.oneOf.nonEmpty => "io.circe.Json"
     case SchemaType.NullType        => "None.type"
     case SchemaType.BooleanType     => "Boolean"

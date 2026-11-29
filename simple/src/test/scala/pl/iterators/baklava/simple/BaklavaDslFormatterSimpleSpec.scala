@@ -313,6 +313,36 @@ class BaklavaDslFormatterSimpleSpec extends AnyFunSpec with Matchers {
       json.downField("anyOf").values.map(_.size) shouldBe Some(2)
     }
 
+    it("gives recursive types that share a class name a definition each") {
+      val json        = parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(implicitly[Schema[Namesakes]]))).toTry.get.hcursor
+      val definitions = json.downField("definitions")
+      definitions.keys.map(_.toSet) shouldBe Some(Set("Node", "Node2"))
+      val first = json
+        .downField("properties")
+        .downField("first")
+        .downField("properties")
+        .downField("children")
+        .downField("items")
+        .downField("$ref")
+        .as[String]
+        .toOption
+        .get
+        .stripPrefix("#/definitions/")
+      val second = json
+        .downField("properties")
+        .downField("second")
+        .downField("properties")
+        .downField("next")
+        .downField("$ref")
+        .as[String]
+        .toOption
+        .get
+      second should not be s"#/definitions/$first"
+      definitions.downField(first).downField("properties").downField("id").downField("type").as[String] shouldBe Right("integer")
+      definitions.downField(first).downField("properties").downField("children").downField("items").downField("$ref").as[String] shouldBe
+      Right(s"#/definitions/$first")
+    }
+
     it("puts recursive types in definitions and refers to them with $ref") {
       val json = parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(implicitly[Schema[Folder]]))).toTry.get.hcursor
       json.downField("properties").downField("folders").downField("items").downField("$ref").as[String] shouldBe
@@ -373,3 +403,13 @@ sealed trait Pet
 final case class Cat(name: String) extends Pet
 final case class Dog(name: String) extends Pet
 final case class Folder(name: String, folders: List[Folder])
+
+object namesakeV1 {
+  final case class Node(id: Int, children: List[Node])
+}
+
+object namesakeV2 {
+  final case class Node(label: String, next: Option[Node])
+}
+
+final case class Namesakes(first: namesakeV1.Node, second: namesakeV2.Node)
