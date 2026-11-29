@@ -263,13 +263,13 @@ class BaklavaTsFetchGeneratorSpec extends AnyFunSpec with Matchers {
         """if (params?.exploded !== undefined) for (const value of params.exploded) url.searchParams.append("exploded", String(value));"""
       )
       ts should include(
-        """if (params?.comma !== undefined && params.comma.length > 0) url.search = (url.search ? `${url.search}&` : "") + "comma=" + params.comma.map((value) => encodeURIComponent(String(value))).join(",");"""
+        s"""if (params?.comma !== undefined && params.comma.length > 0) url.search = (url.search ? `$${url.search}&` : "") + "comma=" + params.comma.map((value) => encodeURIComponent(String(value))).join(",");"""
       )
       ts should include(
-        """if (params?.pipe !== undefined && params.pipe.length > 0) url.search = (url.search ? `${url.search}&` : "") + "pipe=" + params.pipe.map((value) => encodeURIComponent(String(value))).join("%7C");"""
+        s"""if (params?.pipe !== undefined && params.pipe.length > 0) url.search = (url.search ? `$${url.search}&` : "") + "pipe=" + params.pipe.map((value) => encodeURIComponent(String(value))).join("%7C");"""
       )
       ts should include(
-        """if (params?.space !== undefined && params.space.length > 0) url.search = (url.search ? `${url.search}&` : "") + "space=" + params.space.map((value) => encodeURIComponent(String(value))).join("%20");"""
+        s"""if (params?.space !== undefined && params.space.length > 0) url.search = (url.search ? `$${url.search}&` : "") + "space=" + params.space.map((value) => encodeURIComponent(String(value))).join("%20");"""
       )
     }
 
@@ -298,7 +298,7 @@ class BaklavaTsFetchGeneratorSpec extends AnyFunSpec with Matchers {
       val ts = generateAndRead("src/a/endpoints.ts", Seq(call))
 
       ts should include(
-        "/a/${encodeURIComponent(String(params.simple))}/b/.${encodeURIComponent(String(params.label))}/c/;matrix=${encodeURIComponent(String(params.matrix))}`"
+        s"/a/$${encodeURIComponent(String(params.simple))}/b/.$${encodeURIComponent(String(params.label))}/c/;matrix=$${encodeURIComponent(String(params.matrix))}`"
       )
     }
 
@@ -313,9 +313,9 @@ class BaklavaTsFetchGeneratorSpec extends AnyFunSpec with Matchers {
       )
       val ts = generateAndRead("src/a/endpoints.ts", Seq(call))
 
-      ts should include("""/a/${params.simple.map((value) => encodeURIComponent(String(value))).join(",")}/b/""")
-      ts should include("""/b/.${params.label.map((value) => encodeURIComponent(String(value))).join(".")}/c/""")
-      ts should include("""/c/;matrix=${params.matrix.map((value) => encodeURIComponent(String(value))).join(";matrix=")}`""")
+      ts should include(s"""/a/$${params.simple.map((value) => encodeURIComponent(String(value))).join(",")}/b/""")
+      ts should include(s"""/b/.$${params.label.map((value) => encodeURIComponent(String(value))).join(".")}/c/""")
+      ts should include(s"""/c/;matrix=$${params.matrix.map((value) => encodeURIComponent(String(value))).join(";matrix=")}`""")
     }
   }
 
