@@ -59,7 +59,12 @@ Each endpoint page contains an HTML table with:
 - Response body examples per status code
 - Response body schema per status code
 
-Sum types with a discriminator are rendered as `oneOf`, each alternative being the subtype with the tag added as a required property pinned with `const`. Sum types without one (the wrapper-object and untagged encodings, `Either`) are rendered as `anyOf`, since nothing keeps their alternatives from overlapping: an untagged case object is `{}`, which every object matches, and `Either[String, String]` matches both sides. A recursive type is placed under `definitions` and referenced with `$ref`. Two recursive types that share a class name get a definition each, the second under a numbered name (`Node2`).
+Sum types:
+
+- With a discriminator: a `oneOf`. Each alternative is the subtype with the tag added as a required property, fixed with `const`.
+- Without one (wrapper-object and untagged encodings, `Either`): an `anyOf`, because the alternatives can overlap. An untagged case object is `{}`, which matches any object, and `Either[String, String]` matches both sides. A `oneOf` would reject such values.
+
+Recursive types go under `definitions` and are referenced with `$ref`. If two recursive types share a class name, the second gets a number (`Node2`).
 
 This is the simplest format to get started — no configuration, no external tools needed.
 
@@ -81,12 +86,16 @@ Generates a single OpenAPI 3.0.1 YAML specification file containing:
 
 When multiple test cases cover the same endpoint with different inputs/outputs, they appear as separate examples in the OpenAPI spec.
 
-Schemas are inlined where they are used, with two exceptions that go to `components/schemas`:
+Schemas are written inline where they are used, with two exceptions that go to `components/schemas`:
 
-- **Sum types** ([`Schema.derivedSum`](dsl-reference.md#sum-types), `Either`) are rendered as a composition of their alternatives. With `SumEncoding.Discriminator` it is a `oneOf`: each subtype is hoisted to `components/schemas` with the tag added as a required single-value property, and the `oneOf` gets a `discriminator` with a `mapping` from each tag to its subtype. A subtype that refers to itself (`Link(next: Option[Link])`) is hoisted once untagged under its class name, for those references, and its alternative is an `allOf` of that and the tag under a numbered name (`Link2`). The wrapper-object and untagged encodings and `Either` stay inline as an `anyOf`, since their alternatives can overlap and `oneOf` would reject a value that matches more than one.
-- **Recursive types** are hoisted under their class name and every occurrence, including the one inside the type itself, becomes a `$ref`. An optional (nullable) occurrence is written as `allOf: [$ref]` with `nullable: true`, since OpenAPI 3.0 ignores siblings of `$ref`.
+- **Subtypes of a discriminated sum type** ([`SumEncoding.Discriminator`](dsl-reference.md#sum-types)). Each subtype gets the tag as a required property that allows one value. The sum itself is a `oneOf` of `$ref`s to them, with a `discriminator` whose `mapping` points each tag to its subtype.
+- **Recursive types.** Every use of the type, including inside itself, is a `$ref`. An optional use is written as `allOf: [$ref]` with `nullable: true`, because OpenAPI 3.0 ignores anything next to a `$ref`.
 
-A component is named after the class. When two different types share a class name, for example `v1.Node` and `v2.Node`, or `Tree[Int]` and `Tree[String]`, the second one gets a numbered name (`Node2`). The same applies to discriminated subtypes (`Card2`). Types are told apart by their fully qualified name, which derivation records next to the class name.
+Other sum types (wrapper-object and untagged encodings, `Either`) stay inline as an `anyOf`. Their alternatives can overlap, and a `oneOf` would reject a value that matches more than one.
+
+A subtype that refers to itself, such as `Link(next: Option[Link])`, appears twice: `Link` without the tag, for the references to itself, and `Link2`, an `allOf` of `Link` and the tag, as the alternative.
+
+Components are named after the class. When two types share a class name, such as `v1.Node` and `v2.Node`, or `Tree[Int]` and `Tree[String]`, the second gets a number (`Node2`). This applies to discriminated subtypes too (`Card2`).
 
 ### Configuration
 
@@ -156,7 +165,7 @@ Baklava schemas are converted to Zod validators:
 
 When multiple test cases produce different schemas for the same endpoint input/output, they are combined into `z.union([...])`.
 
-`z.infer` cannot type a schema that refers to itself, so a recursive type gets an explicit TypeScript type, and its schema is annotated with it (`export const categorySchema: z.ZodType<Category> = ...`). The other members of the cycle keep inferred types.
+`z.infer` cannot type a schema that refers to itself. A recursive type therefore gets a TypeScript type written out in full, and its schema is annotated with it (`export const categorySchema: z.ZodType<Category> = ...`). Other types in the same cycle keep inferred types.
 
 Object keys that aren't valid JavaScript identifiers (e.g. kebab-case query/header parameters like `seller-id` or `X-Forwarded-For`) are emitted quoted so the generated source compiles.
 
