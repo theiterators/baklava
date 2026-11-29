@@ -45,6 +45,11 @@ object TsSchemaRefs {
       .filterNot(genericClassNames.contains)
       .map(n => n.head.toLower.toString + n.tail + "Schema")
 
+  private def sanitizedName(schema: BaklavaSchemaSerializable): Option[String] =
+    Some(schema.className.filter(c => c.isLetterOrDigit && c < 128).dropWhile(!_.isLetter))
+      .filter(_.nonEmpty)
+      .map(n => n.head.toLower.toString + n.tail + "Schema")
+
   /** `rendered` is every schema the formatter will emit (bodies, responses, error data — nested occurrences included). `definitionOf`
     * renders a schema standalone and is used only for deterministic collision ordering and hash suffixes.
     */
@@ -52,9 +57,12 @@ object TsSchemaRefs {
       rendered: Seq[BaklavaSchemaSerializable],
       definitionOf: BaklavaSchemaSerializable => String
   ): Map[BaklavaSchemaSerializable, String] = {
-    val hoistable     = rendered.flatMap(collectObjectNodes).distinct
-    val definitions   = hoistable.map(asDefinition).distinct
-    val named         = definitions.flatMap(s => hoistableName(s).map(_ -> s))
+    val hoistable   = rendered.flatMap(collectObjectNodes).distinct
+    val definitions = hoistable.map(asDefinition).distinct
+    val targets     = rendered.flatMap(refNames).toSet
+    val named       = definitions.flatMap { s =>
+      hoistableName(s).orElse(if (targets.contains(s.key)) sanitizedName(s) else None).map(_ -> s)
+    }
     val nameOfDefined = named
       .groupBy(_._1)
       .toSeq

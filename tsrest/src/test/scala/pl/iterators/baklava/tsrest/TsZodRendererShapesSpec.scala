@@ -16,6 +16,8 @@ object TsZodRendererShapesFixtures {
   final case class Lit(value: Int)              extends Expr
   final case class Add(left: Expr, right: Expr) extends Expr
 
+  final case class Tree_Node(label: String, children: List[Tree_Node])
+
   final case class Address(street: String, city: String)
   final case class Holder(home: Address, work: Option[Address], payment: Payment, previous: Option[Payment])
   object Holder {
@@ -89,6 +91,15 @@ class TsZodRendererShapesSpec extends AnyFunSpec with Matchers {
       )
       file should include("export const exprSchema: z.ZodType<Expr> = z.discriminatedUnion(\"op\", [addSchema.extend(")
       file should include(""""left": z.lazy(() => exprSchema)""")
+    }
+  }
+
+  describe("a recursive type whose class name is not a plain identifier") {
+    it("is hoisted under a sanitized name instead of falling back to z.any()") {
+      val file = fileFor(TsZodDialect.tsRest, BaklavaSchemaSerializable(implicitly[Schema[Tree_Node]]))
+      file should include("export const treeNodeSchema: z.ZodType<TreeNode> = ")
+      file should include("z.lazy(() => treeNodeSchema)")
+      file should not include "z.any()"
     }
   }
 
