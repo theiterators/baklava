@@ -59,8 +59,8 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
     if (baklavaSchema.oneOf.nonEmpty) oneOfSchema(baklavaSchema) else plainSchema(baklavaSchema)
 
   private def oneOfSchema(baklavaSchema: BaklavaSchemaSerializable): Schema[?] = {
-    val composed     = new ComposedSchema()
-    val alternatives = baklavaSchema.discriminator match {
+    val composed = new ComposedSchema()
+    baklavaSchema.discriminator match {
       case Some(discriminator) =>
         val names = baklavaSchema.oneOf.zip(discriminator.values).map { case (alternative, tag) =>
           tag -> taggedAlternative(alternative, discriminator.propertyName, tag)
@@ -70,10 +70,9 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
             .propertyName(discriminator.propertyName)
             .mapping(names.map { case (tag, name) => tag -> refPath(name) }.toMap.asJava)
         )
-        names.map { case (_, name) => new Schema[String]().$ref(refPath(name)): Schema[?] }
-      case None => baklavaSchema.oneOf.map(convert)
+        composed.oneOf(names.map { case (_, name) => new Schema[String]().$ref(refPath(name)): Schema[?] }.asJava)
+      case None => composed.anyOf(baklavaSchema.oneOf.map(convert).asJava)
     }
-    composed.oneOf(alternatives.asJava)
     if (baklavaSchema.className.nonEmpty && !baklavaSchema.className.contains("["))
       composed.addExtension("x-class", baklavaSchema.className)
     baklavaSchema.description.foreach(composed.setDescription)
@@ -85,13 +84,18 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
     taggedName.get((alternative, propertyName, tag)) match {
       case Some(name) => name
       case None       =>
+        val referencedByItself = isDefinition(alternative)
+        if (referencedByItself) {
+          definitionNameOf(alternative.className)
+          ()
+        }
         val name = uniqueName(if (alternative.className.nonEmpty) alternative.className else tag)
         taggedName((alternative, propertyName, tag)) = name
         val tagSchema = new Schema[String]()
         tagSchema.setType("string")
         tagSchema.setEnum(List(tag).asJava)
         val tagged =
-          if (alternative.ref.isEmpty && alternative.oneOf.isEmpty && alternative.`type` == SchemaType.ObjectType) {
+          if (!referencedByItself && alternative.ref.isEmpty && alternative.oneOf.isEmpty && alternative.`type` == SchemaType.ObjectType) {
             val schema = plainSchema(asDefinition(alternative))
             schema.addProperty(propertyName, tagSchema)
             schema.setRequired((propertyName +: Option(schema.getRequired).map(_.asScala.toList).getOrElse(Nil)).asJava)

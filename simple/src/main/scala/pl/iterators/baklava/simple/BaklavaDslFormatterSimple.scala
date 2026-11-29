@@ -1,6 +1,6 @@
 package pl.iterators.baklava.simple
 
-import io.circe.{Encoder, Json, Printer}
+import io.circe.{Encoder, Json, JsonObject, Printer}
 import io.circe.parser.*
 import io.circe.syntax.EncoderOps
 
@@ -435,27 +435,41 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
       case Some(target) =>
         Json.obj("$ref" -> Json.fromString(s"#/definitions/$target"), "description" -> baklavaSchema.description.asJson).deepDropNullValues
       case None if baklavaSchema.oneOf.nonEmpty =>
-        val alternatives = baklavaSchema.discriminator match {
+        val (keyword, alternatives) = baklavaSchema.discriminator match {
           case Some(d) =>
-            baklavaSchema.oneOf.zip(d.values).map { case (alternative, tag) =>
-              val tagSchema = Json.obj(
-                "type"       -> Json.fromString("object"),
-                "properties" -> Json.obj(d.propertyName -> Json.obj("const" -> Json.fromString(tag))),
-                "required"   -> Json.arr(Json.fromString(d.propertyName))
-              )
-              Json.obj("allOf" -> Json.arr(nodeToJsonSchemaV7(alternative), tagSchema))
-            }
-          case None => baklavaSchema.oneOf.map(nodeToJsonSchemaV7)
+            "oneOf" -> baklavaSchema.oneOf.zip(d.values).map { case (alternative, tag) => taggedNode(alternative, d.propertyName, tag) }
+          case None => "anyOf" -> baklavaSchema.oneOf.map(nodeToJsonSchemaV7)
         }
         Json
           .obj(
             "title"       -> (if (baklavaSchema.className.nonEmpty) Json.fromString(baklavaSchema.className) else Json.Null),
             "description" -> baklavaSchema.description.asJson,
-            "oneOf"       -> Json.arr(alternatives: _*)
+            keyword       -> Json.arr(alternatives: _*)
           )
           .deepDropNullValues
       case None => plainNodeToJsonSchemaV7(baklavaSchema)
     }
+
+  private def taggedNode(alternative: BaklavaSchemaSerializable, propertyName: String, tag: String): Json = {
+    val tagProperty = Json.obj("const" -> Json.fromString(tag))
+    if (alternative.ref.isEmpty && alternative.oneOf.isEmpty && alternative.`type` == SchemaType.ObjectType)
+      plainNodeToJsonSchemaV7(alternative).mapObject { node =>
+        val properties = node("properties").flatMap(_.asObject).getOrElse(JsonObject.empty).add(propertyName, tagProperty)
+        val required   = Json.fromString(propertyName) +: node("required").flatMap(_.asArray).getOrElse(Vector.empty)
+        node.add("properties", Json.fromJsonObject(properties)).add("required", Json.fromValues(required))
+      }
+    else
+      Json.obj(
+        "allOf" -> Json.arr(
+          nodeToJsonSchemaV7(alternative),
+          Json.obj(
+            "type"       -> Json.fromString("object"),
+            "properties" -> Json.obj(propertyName -> tagProperty),
+            "required"   -> Json.arr(Json.fromString(propertyName))
+          )
+        )
+      )
+  }
 
   private def plainNodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): Json = {
     Json

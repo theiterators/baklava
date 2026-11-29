@@ -24,6 +24,10 @@ object SchemaShapesOpenApiFixtures {
 
   final case class Category(name: String, children: List[Category], parent: Option[Category])
 
+  sealed trait Chain
+  final case class Link(label: String, next: Option[Link]) extends Chain
+  case object End                                          extends Chain
+
   final case class UserId(value: Long) extends AnyVal
   final case class Account(id: UserId, balance: Either[String, Int])
 }
@@ -60,14 +64,16 @@ class SchemaShapesOpenApiSpec extends AnyFunSpec with Matchers {
   }
 
   describe("the wrapper-object and untagged encodings") {
-    it("stay inline as oneOf") {
+    it("stay inline as anyOf, since only a discriminator makes the alternatives exclusive") {
       val wrapped = requestSchema(generate(body(Schema.derivedSum[Payment](SumEncoding.WrapperObject)))).asInstanceOf[ComposedSchema]
       wrapped.getDiscriminator shouldBe null
-      wrapped.getOneOf.asScala.map(_.getProperties.keySet.asScala.toSet) shouldBe Seq(Set("Card"), Set("Cash"), Set("Transfer"))
-      wrapped.getOneOf.asScala.foreach(_.getRequired.asScala should have size 1)
+      wrapped.getOneOf shouldBe null
+      wrapped.getAnyOf.asScala.map(_.getProperties.keySet.asScala.toSet) shouldBe Seq(Set("Card"), Set("Cash"), Set("Transfer"))
+      wrapped.getAnyOf.asScala.foreach(_.getRequired.asScala should have size 1)
 
       val untagged = requestSchema(generate(body(Schema.derivedSum[Payment](SumEncoding.Untagged)))).asInstanceOf[ComposedSchema]
-      untagged.getOneOf.asScala.map(_.getExtensions.get("x-class")) shouldBe Seq("Card", "Cash", "Transfer")
+      untagged.getOneOf shouldBe null
+      untagged.getAnyOf.asScala.map(_.getExtensions.get("x-class")) shouldBe Seq("Card", "Cash", "Transfer")
     }
   }
 
@@ -94,14 +100,28 @@ class SchemaShapesOpenApiSpec extends AnyFunSpec with Matchers {
     }
   }
 
+  describe("a discriminated subtype that refers to itself") {
+    it("is hoisted untagged for its own references, and tagged as an alternative") {
+      val openAPI = generate(body(Schema.derivedSum[Chain](SumEncoding.Discriminator("type"))))
+      val schema  = requestSchema(openAPI).asInstanceOf[ComposedSchema]
+      schema.getDiscriminator.getMapping.asScala shouldBe Map("End" -> "#/components/schemas/End", "Link" -> "#/components/schemas/Link2")
+      val link = component(openAPI, "Link")
+      link.getProperties.keySet.asScala shouldBe Set("label", "next")
+      link.getProperties.get("next").asInstanceOf[ComposedSchema].getAllOf.asScala.map(_.get$ref) shouldBe Seq("#/components/schemas/Link")
+      val tagged = component(openAPI, "Link2").asInstanceOf[ComposedSchema]
+      tagged.getAllOf.asScala.head.get$ref shouldBe "#/components/schemas/Link"
+      tagged.getAllOf.asScala(1).getProperties.get("type").getEnum.asScala shouldBe Seq("Link")
+    }
+  }
+
   describe("value classes and Either") {
-    it("render as the wrapped value and as oneOf") {
+    it("render as the wrapped value and as anyOf") {
       val schema  = requestSchema(generate(body(implicitly[Schema[Account]])))
       val id      = schema.getProperties.get("id")
       val balance = schema.getProperties.get("balance").asInstanceOf[ComposedSchema]
       id.getType shouldBe "integer"
       id.getFormat shouldBe "int64"
-      balance.getOneOf.asScala.map(_.getType) shouldBe Seq("string", "integer")
+      balance.getAnyOf.asScala.map(_.getType) shouldBe Seq("string", "integer")
     }
   }
 

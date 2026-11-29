@@ -371,7 +371,7 @@ paths:
                     - $ref: "#/components/schemas/Cash"
                     x-class: PaymentMethod
                   reference:
-                    oneOf:
+                    anyOf:
                     - type: string
                     - type: integer
                       format: int64

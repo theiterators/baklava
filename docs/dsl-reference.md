@@ -692,7 +692,7 @@ Baklava uses a [`Schema[T]`](https://github.com/theiterators/baklava/blob/v2.4.0
 - Primitive types (`String`, `Int`, `Long`, `Double`, `Boolean`, `UUID`, `BigDecimal`, etc.)
 - Collections (`Seq`, `List`, `Vector`, `Set`, `Array`, `Map`)
 - `Option` types
-- `Either[A, B]` (documented untagged, as `oneOf` of both sides; see [Either](#either))
+- `Either[A, B]` (documented untagged, as `anyOf` of both sides; see [Either](#either))
 - `Array[Byte]` (mapped to binary format in OpenAPI)
 - Case classes and case objects (derived as objects, on both Scala 2.13 and Scala 3), including recursive ones
 - Value classes (documented as the value they wrap)
@@ -781,7 +781,7 @@ A case class that extends `AnyVal` is documented as the value it wraps, matching
 
 ### Either
 
-`Either[A, B]` has an instance that documents it untagged, as `oneOf` the two sides, which matches an encoder such as `_.fold(_.asJson, _.asJson)`. For circe's `Encoder.encodeEither("Left", "Right")` style, where each side is wrapped in an object, use `Schema.eitherWrappedSchema`:
+`Either[A, B]` has an instance that documents it untagged, as `anyOf` the two sides, which matches an encoder such as `_.fold(_.asJson, _.asJson)`. For circe's `Encoder.encodeEither("Left", "Right")` style, where each side is wrapped in an object, use `Schema.eitherWrappedSchema`:
 
 ```scala
 implicit val resultSchema: Schema[Either[Problem, Done]] = Schema.eitherWrappedSchema[Problem, Done]("Left", "Right")

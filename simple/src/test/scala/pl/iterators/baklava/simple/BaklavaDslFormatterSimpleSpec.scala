@@ -298,12 +298,19 @@ class BaklavaDslFormatterSimpleSpec extends AnyFunSpec with Matchers {
         .parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(Schema.derivedSum[Pet](SumEncoding.Discriminator("kind")))))
         .toTry
         .get
-      val oneOf  = json.hcursor.downField("oneOf")
-      val second = oneOf.downN(1).downField("allOf")
+      val second = json.hcursor.downField("oneOf").downN(1)
       json.hcursor.downField("title").as[String] shouldBe Right("Pet")
-      second.downN(0).downField("title").as[String] shouldBe Right("Dog")
-      second.downN(1).downField("properties").downField("kind").downField("const").as[String] shouldBe Right("Dog")
-      second.downN(1).downField("required").as[List[String]] shouldBe Right(List("kind"))
+      second.downField("title").as[String] shouldBe Right("Dog")
+      second.downField("properties").downField("kind").downField("const").as[String] shouldBe Right("Dog")
+      second.downField("required").as[List[String]].map(_.head) shouldBe Right("kind")
+      second.downField("additionalProperties").as[Boolean] shouldBe Right(false)
+    }
+
+    it("renders a sum without a discriminator as anyOf, since its alternatives may overlap") {
+      val json =
+        parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(Schema.derivedSum[Pet](SumEncoding.Untagged)))).toTry.get.hcursor
+      json.downField("oneOf").succeeded shouldBe false
+      json.downField("anyOf").values.map(_.size) shouldBe Some(2)
     }
 
     it("puts recursive types in definitions and refers to them with $ref") {

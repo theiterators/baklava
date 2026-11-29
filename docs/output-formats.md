@@ -59,7 +59,7 @@ Each endpoint page contains an HTML table with:
 - Response body examples per status code
 - Response body schema per status code
 
-Sum types are rendered as `oneOf`; with a discriminator, each alternative is an `allOf` of the subtype and an object pinning the tag with `const`. A recursive type is placed under `definitions` and referenced with `$ref`.
+Sum types with a discriminator are rendered as `oneOf`, each alternative being the subtype with the tag added as a required property pinned with `const`. Sum types without one (the wrapper-object and untagged encodings, `Either`) are rendered as `anyOf`, since nothing keeps their alternatives from overlapping: an untagged case object is `{}`, which every object matches, and `Either[String, String]` matches both sides. A recursive type is placed under `definitions` and referenced with `$ref`.
 
 This is the simplest format to get started — no configuration, no external tools needed.
 
@@ -83,7 +83,7 @@ When multiple test cases cover the same endpoint with different inputs/outputs, 
 
 Schemas are inlined where they are used, with two exceptions that go to `components/schemas`:
 
-- **Sum types** ([`Schema.derivedSum`](dsl-reference.md#sum-types), `Either`) are rendered as `oneOf`. With `SumEncoding.Discriminator`, each subtype is hoisted to `components/schemas` with the tag added as a required single-value property, and the `oneOf` gets a `discriminator` with a `mapping` from each tag to its subtype. The wrapper-object and untagged encodings stay inline.
+- **Sum types** ([`Schema.derivedSum`](dsl-reference.md#sum-types), `Either`) are rendered as a composition of their alternatives. With `SumEncoding.Discriminator` it is a `oneOf`: each subtype is hoisted to `components/schemas` with the tag added as a required single-value property, and the `oneOf` gets a `discriminator` with a `mapping` from each tag to its subtype. A subtype that refers to itself (`Link(next: Option[Link])`) is hoisted once untagged under its class name, for those references, and its alternative is an `allOf` of that and the tag under a numbered name (`Link2`). The wrapper-object and untagged encodings and `Either` stay inline as an `anyOf`, since their alternatives can overlap and `oneOf` would reject a value that matches more than one.
 - **Recursive types** are hoisted under their class name and every occurrence, including the one inside the type itself, becomes a `$ref`. An optional (nullable) occurrence is written as `allOf: [$ref]` with `nullable: true`, since OpenAPI 3.0 ignores siblings of `$ref`.
 
 A discriminated subtype whose class name is already taken by another component gets a numbered name (`Card2`). Recursive types are matched by their short class name, so two different recursive types with the same name in one API would share a component; rename one of them.

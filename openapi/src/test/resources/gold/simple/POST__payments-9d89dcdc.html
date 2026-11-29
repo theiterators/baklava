@@ -52,93 +52,59 @@
       "title" : "PaymentMethod",
       "oneOf" : [
         {
-          "allOf" : [
-            {
-              "title" : "BankTransfer",
-              "type" : "object",
-              "properties" : {
-                "iban" : {
-                  "type" : "string"
-                },
-                "reference" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "iban",
-                "reference"
-              ],
-              "additionalProperties" : false
+          "title" : "BankTransfer",
+          "type" : "object",
+          "properties" : {
+            "iban" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "BankTransfer"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "reference" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "BankTransfer"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "iban",
+            "reference"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Card",
-              "type" : "object",
-              "properties" : {
-                "last4" : {
-                  "type" : "string"
-                },
-                "brand" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "brand",
-                "last4"
-              ],
-              "additionalProperties" : false
+          "title" : "Card",
+          "type" : "object",
+          "properties" : {
+            "last4" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Card"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "brand" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "Card"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "brand",
+            "last4"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Cash",
-              "type" : "object",
-              "properties" : {
-                
-              },
-              "required" : [
-              ],
-              "additionalProperties" : false
-            },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Cash"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+          "title" : "Cash",
+          "type" : "object",
+          "properties" : {
+            "type" : {
+              "const" : "Cash"
             }
-          ]
+          },
+          "required" : [
+            "type"
+          ],
+          "additionalProperties" : false
         }
       ]
     },
@@ -184,99 +150,65 @@
       "title" : "PaymentMethod",
       "oneOf" : [
         {
-          "allOf" : [
-            {
-              "title" : "BankTransfer",
-              "type" : "object",
-              "properties" : {
-                "iban" : {
-                  "type" : "string"
-                },
-                "reference" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "iban",
-                "reference"
-              ],
-              "additionalProperties" : false
+          "title" : "BankTransfer",
+          "type" : "object",
+          "properties" : {
+            "iban" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "BankTransfer"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "reference" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "BankTransfer"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "iban",
+            "reference"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Card",
-              "type" : "object",
-              "properties" : {
-                "last4" : {
-                  "type" : "string"
-                },
-                "brand" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "brand",
-                "last4"
-              ],
-              "additionalProperties" : false
+          "title" : "Card",
+          "type" : "object",
+          "properties" : {
+            "last4" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Card"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "brand" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "Card"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "brand",
+            "last4"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Cash",
-              "type" : "object",
-              "properties" : {
-                
-              },
-              "required" : [
-              ],
-              "additionalProperties" : false
-            },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Cash"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+          "title" : "Cash",
+          "type" : "object",
+          "properties" : {
+            "type" : {
+              "const" : "Cash"
             }
-          ]
+          },
+          "required" : [
+            "type"
+          ],
+          "additionalProperties" : false
         }
       ]
     },
     "reference" : {
       "title" : "Either[String, Long]",
-      "oneOf" : [
+      "anyOf" : [
         {
           "type" : "string"
         },
@@ -322,99 +254,65 @@
       "title" : "PaymentMethod",
       "oneOf" : [
         {
-          "allOf" : [
-            {
-              "title" : "BankTransfer",
-              "type" : "object",
-              "properties" : {
-                "iban" : {
-                  "type" : "string"
-                },
-                "reference" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "iban",
-                "reference"
-              ],
-              "additionalProperties" : false
+          "title" : "BankTransfer",
+          "type" : "object",
+          "properties" : {
+            "iban" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "BankTransfer"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "reference" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "BankTransfer"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "iban",
+            "reference"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Card",
-              "type" : "object",
-              "properties" : {
-                "last4" : {
-                  "type" : "string"
-                },
-                "brand" : {
-                  "type" : "string"
-                }
-              },
-              "required" : [
-                "brand",
-                "last4"
-              ],
-              "additionalProperties" : false
+          "title" : "Card",
+          "type" : "object",
+          "properties" : {
+            "last4" : {
+              "type" : "string"
             },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Card"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+            "brand" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "Card"
             }
-          ]
+          },
+          "required" : [
+            "type",
+            "brand",
+            "last4"
+          ],
+          "additionalProperties" : false
         },
         {
-          "allOf" : [
-            {
-              "title" : "Cash",
-              "type" : "object",
-              "properties" : {
-                
-              },
-              "required" : [
-              ],
-              "additionalProperties" : false
-            },
-            {
-              "type" : "object",
-              "properties" : {
-                "type" : {
-                  "const" : "Cash"
-                }
-              },
-              "required" : [
-                "type"
-              ]
+          "title" : "Cash",
+          "type" : "object",
+          "properties" : {
+            "type" : {
+              "const" : "Cash"
             }
-          ]
+          },
+          "required" : [
+            "type"
+          ],
+          "additionalProperties" : false
         }
       ]
     },
     "reference" : {
       "title" : "Either[String, Long]",
-      "oneOf" : [
+      "anyOf" : [
         {
           "type" : "string"
         },
