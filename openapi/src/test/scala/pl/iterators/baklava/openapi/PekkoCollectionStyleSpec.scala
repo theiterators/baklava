@@ -87,6 +87,16 @@ class PekkoCollectionStyleSpec
   pathCase("matrix", PathStyle.Matrix, ";ids=3,4,5")
   pathCase("matrix-exploded", PathStyle.MatrixExploded, ";ids=3;ids=4;ids=5")
 
+  path("/path/space/{ids}")(
+    supports(GET, pathParameters = p[Seq[String]]("ids"))(
+      onRequest(pathParameters = Seq("a b", "c+d"))
+        .respondsWith[String](OK, description = "a space and a plus in a path value reach the route unchanged")
+        .assert { ctx =>
+          ctx.performRequest(routes).body shouldBe "a b,c+d"
+        }
+    )
+  )
+
   override def afterAll(): Unit = {
     val openAPI = new OpenAPI()
     BaklavaDslFormatterOpenAPIWorker.generateForCalls(openAPI, listCalls)

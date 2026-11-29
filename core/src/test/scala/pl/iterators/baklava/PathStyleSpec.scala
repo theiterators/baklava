@@ -64,6 +64,10 @@ class PathStyleSpec extends AnyFunSpec with Matchers with BaklavaPathParams {
       resolve(p[String]("id", style = PathStyle.Matrix), "a;b=c") shouldBe "/users/;id=a%3Bb%3Dc/posts"
     }
 
+    it("encodes a space as %20 and a plus as %2B, since a path keeps + literal") {
+      resolve(p[String]("id"), "a b+c") shouldBe "/users/a%20b%2Bc/posts"
+    }
+
   }
 
   describe("path built for a collection") {
@@ -113,6 +117,10 @@ class PathStyleSpec extends AnyFunSpec with Matchers with BaklavaPathParams {
         serialized.example shouldBe Some("5")
         serialized.exampleValues shouldBe empty
       }
+    }
+
+    it("keeps a literal plus in the path as a plus") {
+      captured(p[String]("id"), "/users/a+b/posts").example shouldBe Some("a+b")
     }
 
     it("does not split a single value on the style's delimiter") {

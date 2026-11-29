@@ -60,8 +60,8 @@ object PathStyle {
 
   val values: Seq[PathStyle] = Seq(Simple, Label, LabelExploded, Matrix, MatrixExploded)
 
-  private[baklava] def encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.toString)
-  private[baklava] def decode(value: String): String = URLDecoder.decode(value, StandardCharsets.UTF_8.toString)
+  private[baklava] def encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.toString).replace("+", "%20")
+  private[baklava] def decode(value: String): String = URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.toString)
 }
 
 case class PathParam[T](name: String, description: Option[String], style: PathStyle = PathStyle.Simple)(implicit
