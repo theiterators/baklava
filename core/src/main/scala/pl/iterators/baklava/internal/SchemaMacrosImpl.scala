@@ -166,7 +166,7 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
         case None        => Expr.quote(_root_.scala.None)
       }
       Expr.quote {
-        new _root_.pl.iterators.baklava.SchemaDerivation.Field(
+        _root_.pl.iterators.baklava.SchemaDerivation.Field.deferred(
           Expr.splice(Expr(param.name)),
           Expr.splice(schema),
           Expr.splice(default)

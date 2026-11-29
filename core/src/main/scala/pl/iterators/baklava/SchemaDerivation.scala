@@ -51,8 +51,14 @@ trait SchemaDerivation extends SchemaDerivationCompat {
 }
 
 object SchemaDerivation {
-  final class Field(val label: String, schemaThunk: => Schema[?], val default: Option[Any]) {
-    lazy val schema: Schema[?] = schemaThunk
+  final class Field private (val label: String, schemaThunk: () => Schema[?], val default: Option[Any]) {
+    def this(label: String, schema: Schema[?], default: Option[Any]) = this(label, () => schema, default)
+
+    lazy val schema: Schema[?] = schemaThunk()
+  }
+
+  object Field {
+    def deferred(label: String, schema: => Schema[?], default: Option[Any]): Field = new Field(label, () => schema, default)
   }
 
   final class Subtype(val name: String, schemaThunk: => Schema[?]) {

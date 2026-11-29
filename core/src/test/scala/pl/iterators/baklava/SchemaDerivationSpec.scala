@@ -149,4 +149,15 @@ class SchemaDerivationSpec extends AnyFunSpec with Matchers {
       implicitly[Schema[Flag]].properties("owner").description shouldBe pinnedLeaf.description
     }
   }
+
+  describe("SchemaDerivation.Field") {
+    it("keeps the strict constructor that code compiled against 2.4.0 calls, next to the deferred one derivation uses") {
+      new SchemaDerivation.Field("name", Schema.stringSchema, None).schema shouldBe Schema.stringSchema
+      var forced = false
+      val field  = SchemaDerivation.Field.deferred("name", { forced = true; Schema.stringSchema }, None)
+      forced shouldBe false
+      field.schema shouldBe Schema.stringSchema
+      forced shouldBe true
+    }
+  }
 }
