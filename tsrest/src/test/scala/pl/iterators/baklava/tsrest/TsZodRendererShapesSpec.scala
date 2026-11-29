@@ -15,6 +15,12 @@ object TsZodRendererShapesFixtures {
   sealed trait Expr
   final case class Lit(value: Int)              extends Expr
   final case class Add(left: Expr, right: Expr) extends Expr
+
+  final case class Address(street: String, city: String)
+  final case class Holder(home: Address, work: Option[Address], payment: Payment, previous: Option[Payment])
+  object Holder {
+    implicit val paymentSchema: Schema[Payment] = Schema.derivedSum[Payment](SumEncoding.Discriminator("type"))
+  }
 }
 
 class TsZodRendererShapesSpec extends AnyFunSpec with Matchers {
@@ -83,6 +89,20 @@ class TsZodRendererShapesSpec extends AnyFunSpec with Matchers {
       )
       file should include("export const exprSchema: z.ZodType<Expr> = z.discriminatedUnion(\"op\", [addSchema.extend(")
       file should include(""""left": z.lazy(() => exprSchema)""")
+    }
+  }
+
+  describe("a type used both as a required and as an optional field") {
+    it("is hoisted once, the optional use adding nullish where it is used") {
+      import Holder.paymentSchema
+      val holder    = BaklavaSchemaSerializable(implicitly[Schema[Holder]])
+      val (refs, _) = hoisted(TsZodDialect.tsRest, holder)
+      refs.values.toSet shouldBe Set("addressSchema", "cardSchema", "holderSchema", "paymentSchema")
+      val file = fileFor(TsZodDialect.tsRest, holder)
+      file should include(""""work": addressSchema.nullish()""")
+      file should include(""""previous": paymentSchema.nullish()""")
+      "export const addressSchema ".r.findAllMatchIn(file).size shouldBe 1
+      "export const paymentSchema ".r.findAllMatchIn(file).size shouldBe 1
     }
   }
 }

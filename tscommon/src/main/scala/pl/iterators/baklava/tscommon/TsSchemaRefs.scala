@@ -52,9 +52,10 @@ object TsSchemaRefs {
       rendered: Seq[BaklavaSchemaSerializable],
       definitionOf: BaklavaSchemaSerializable => String
   ): Map[BaklavaSchemaSerializable, String] = {
-    val hoistable = rendered.flatMap(collectObjectNodes).distinct
-    val named     = hoistable.flatMap(s => hoistableName(s).map(_ -> s))
-    named
+    val hoistable     = rendered.flatMap(collectObjectNodes).distinct
+    val definitions   = hoistable.map(asDefinition).distinct
+    val named         = definitions.flatMap(s => hoistableName(s).map(_ -> s))
+    val nameOfDefined = named
       .groupBy(_._1)
       .toSeq
       .flatMap { case (name, entries) =>
@@ -65,7 +66,11 @@ object TsSchemaRefs {
         }
       }
       .toMap
+    hoistable.flatMap(schema => nameOfDefined.get(asDefinition(schema)).map(schema -> _)).toMap
   }
+
+  private def asDefinition(schema: BaklavaSchemaSerializable): BaklavaSchemaSerializable =
+    schema.copy(required = true, nullable = false, default = None)
 
   /** name → hoisted names its definition references directly. `definitionWithRefs` must render the schema while reporting each refs-map
     * hit to the callback (the formatters' recording renderer does exactly this).
@@ -115,11 +120,12 @@ object TsSchemaRefs {
       importLines: Seq[String] = Seq.empty,
       explicitType: (BaklavaSchemaSerializable, String) => Option[String] = (_, _) => None
   ): String = {
-    val remaining = scala.collection.mutable.LinkedHashMap.from(refs.toSeq.sortBy(_._2))
-    val ordered   = scala.collection.mutable.ListBuffer.empty[(BaklavaSchemaSerializable, String)]
+    val definitions = refs.toSeq.map { case (schema, name) => asDefinition(schema) -> name }.distinct
+    val remaining   = scala.collection.mutable.LinkedHashMap.from(definitions.sortBy(_._2))
+    val ordered     = scala.collection.mutable.ListBuffer.empty[(BaklavaSchemaSerializable, String)]
     while (remaining.nonEmpty) {
       val ready = remaining.filter { case (schema, _) =>
-        collectObjectNodes(schema).filterNot(_ == schema).forall(n => !remaining.contains(n))
+        collectObjectNodes(schema).map(asDefinition).filterNot(_ == schema).forall(n => !remaining.contains(n))
       }
       ready.foreach { entry =>
         ordered += entry
