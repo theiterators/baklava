@@ -160,4 +160,22 @@ class SchemaDerivationSpec extends AnyFunSpec with Matchers {
       forced shouldBe true
     }
   }
+
+  describe("an override of deriveProduct(className, fields)") {
+    it("is still called by derivation, and the derived schema keeps its type name") {
+      val schema = SchemaDerivationOverrideFixtures.DescribingSchemas.derived[SchemaDerivationOverrideFixtures.Described]
+      schema.description shouldBe Some("Described, described by an override")
+      schema.typeName shouldBe "pl.iterators.baklava.SchemaDerivationOverrideFixtures.Described"
+      schema.properties.keySet shouldBe Set("name")
+    }
+  }
+}
+
+object SchemaDerivationOverrideFixtures {
+  object DescribingSchemas extends SchemaDerivation with SchemaDefaults {
+    override def deriveProduct[T](className: String, fields: List[SchemaDerivation.Field]): Schema[T] =
+      super.deriveProduct[T](className, fields).withDescription(s"$className, described by an override")
+  }
+
+  final case class Described(name: String)
 }
