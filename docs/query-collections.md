@@ -92,6 +92,8 @@ path("/reports/{ids}")(
 
 Collections in a path are supported for the same types as in a query. Pekko HTTP and http4s hand the route the whole segment, prefix included (`.3,4,5`, `;id=3,4,5`), and the route parses it.
 
+Each value is percent-encoded on its own, so a comma, semicolon or equals sign inside a value stays distinguishable from the delimiter, and a space is written as `%20`. A dot is the exception: it is never escaped in a URL, so `LabelExploded` cannot carry values that contain one. `Seq(1.5, 2.5)` goes out as `.1.5.2.5`, and both the server and the documented example read four values. Use `Label` or `Simple` for decimals and free text. For the same reason a value that is exactly `.` or `..` turns the segment into a relative path step, which clients and servers remove before the request is routed.
+
 A custom `ToPathParam` that only defines `apply` is treated as a single value. Override `values` to make a custom type behave as a collection.
 
 ## What the generators emit
@@ -114,9 +116,9 @@ A custom `ToPathParam` that only defines `apply` is treated as a single value. O
   - 9
 ```
 
-**ts-fetch** and **sttp-client** build the URL the same way the test did. The ts-fetch client goes through `URLSearchParams`, which percent-encodes the comma (`assigneeIds=7%2C9`); a server decodes that to the same value.
+**ts-fetch** and **sttp-client** build the URL the same way the test did: each value of a delimited collection or a collection path segment is percent-encoded on its own and joined with the delimiter as written on the wire (`assigneeIds=7,9`, `fields=id%7Ctitle`).
 
-**Postman** repeats the key for `Exploded` and writes one joined value for the delimited styles. Path variables hold the full segment, prefix included.
+**Postman** repeats the key for `Exploded` and writes one joined value for the delimited styles, encoded the same way. Path variables hold the full segment, prefix included.
 
 **Simple HTML** shows the real request URL in its curl example.
 
@@ -126,7 +128,7 @@ A custom `ToPathParam` that only defines `apply` is treated as a single value. O
 
 Pekko HTTP and http4s deliver the URL to the route exactly as built.
 
-The sttp adapter sends the query string exactly as built. The path still goes through sttp's URL normalisation, which un-escapes a comma inside a path value, so a path collection whose values contain commas is ambiguous on the wire when sent through sttp.
+The sttp adapter sends the path and the query string exactly as built. Only characters a path cannot carry, such as a space written literally in the endpoint path, are escaped.
 
 ## Calls captured before this feature
 
@@ -139,4 +141,5 @@ Calls kept in the persistent store from an earlier Baklava version carry no styl
 - OpenAPI output gains `style` on query parameters and `style` plus `explode` on path parameters.
 - A collection parameter's OpenAPI example is now an array instead of a comma-joined string.
 - The generated ts-fetch client no longer comma-joins an exploded collection, and the generated sttp client no longer sends `List(1, 2, 3)`.
-- The sttp adapter no longer rewrites percent-encoding in the query string, so reserved characters in a value stay percent-encoded (`a%3Ab`, not `a:b`).
+- The sttp adapter no longer rewrites percent-encoding in the path or the query string, so reserved characters in a value stay percent-encoded (`a%3Ab`, not `a:b`).
+- A space in a path value is now written as `%20`. Earlier versions wrote `+`, which a server reads as a literal plus.
