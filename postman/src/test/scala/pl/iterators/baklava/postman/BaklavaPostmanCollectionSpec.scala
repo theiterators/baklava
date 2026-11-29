@@ -176,11 +176,29 @@ class BaklavaPostmanCollectionSpec extends AnyFunSpec with Matchers {
       )
       val url = BaklavaPostmanCollection.build("API", Seq(call)).hcursor.downField("item").downArray.downField("request").downField("url")
 
-      url.downField("raw").as[String].toOption.get shouldBe "{{baseUrl}}/users?a=1&a=2&b=1%2C2&c=1%7C2&d=1+2"
+      url.downField("raw").as[String].toOption.get shouldBe "{{baseUrl}}/users?a=1&a=2&b=1,2&c=1%7C2&d=1%202"
       val entries = url.downField("query").values.get.toList.map { entry =>
         entry.hcursor.downField("key").as[String].toOption.get -> entry.hcursor.downField("value").as[String].toOption.get
       }
-      entries shouldBe List("a" -> "1", "a" -> "2", "b" -> "1,2", "c" -> "1|2", "d" -> "1 2")
+      entries shouldBe List("a" -> "1", "a" -> "2", "b" -> "1,2", "c" -> "1%7C2", "d" -> "1%202")
+    }
+
+    it("keeps a delimiter inside a value apart from the delimiter between values, and leaves out an empty collection (#90)") {
+      val tags = BaklavaSchemaSerializable(Schema.seqSchema(Schema.stringSchema))
+      val call = simpleGetCall().copy(
+        request = simpleGetCall().request.copy(
+          queryParametersSeq = Seq(
+            BaklavaQueryParamSerializable("t", None, tags, Some("a,b,c"), CollectionStyle.CommaSeparated, Seq("a,b", "c")),
+            BaklavaQueryParamSerializable("u", None, tags, Some(""), CollectionStyle.CommaSeparated, Seq.empty),
+            BaklavaQueryParamSerializable("v", None, tags, Some(""), CollectionStyle.Exploded, Seq.empty)
+          ),
+          pathParametersSeq = Seq(BaklavaPathParamSerializable("id", None, tags, Some("x,y,z w"), PathStyle.Simple, Seq("x,y", "z w")))
+        )
+      )
+      val url = BaklavaPostmanCollection.build("API", Seq(call)).hcursor.downField("item").downArray.downField("request").downField("url")
+
+      url.downField("raw").as[String].toOption.get should endWith("?t=a%2Cb,c")
+      url.downField("variable").downArray.downField("value").as[String].toOption.get shouldBe "x%2Cy,z%20w"
     }
 
     it("fills a path variable with the value its style puts on the wire (#90)") {

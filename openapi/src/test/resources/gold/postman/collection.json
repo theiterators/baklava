@@ -446,7 +446,7 @@
             "header" : [
             ],
             "url" : {
-              "raw" : "{{baseUrl}}/projects/:projectId/tasks?assigneeIds=7%2C9&fields=id%7Ctitle&label=backend&label=urgent",
+              "raw" : "{{baseUrl}}/projects/:projectId/tasks?assigneeIds=7,9&fields=id%7Ctitle&label=backend&label=urgent",
               "host" : [
                 "{{baseUrl}}"
               ],
@@ -463,7 +463,7 @@
                 },
                 {
                   "key" : "fields",
-                  "value" : "id|title",
+                  "value" : "id%7Ctitle",
                   "description" : "Task fields to return"
                 },
                 {
