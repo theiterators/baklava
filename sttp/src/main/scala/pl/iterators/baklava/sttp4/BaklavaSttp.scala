@@ -201,9 +201,22 @@ object BaklavaSttp {
       throw new IllegalArgumentException(s"baseUri must not carry a query or fragment: $baseUri")
     val (beforeFragment, fragment) = path.span(_ != '#')
     val (pathOnly, query)          = beforeFragment.span(_ != '?')
-    val resolved                   = Uri
-      .parse(baseUri.toString.stripSuffix("/") + pathOnly + fragment)
+    val base                       = Uri
+      .parse(baseUri.toString.stripSuffix("/") + fragment)
       .fold(error => throw new IllegalArgumentException(s"Could not build request URI: $error"), identity)
+    val segments = if (pathOnly.isEmpty) Seq.empty else pathOnly.stripPrefix("/").split("/", -1).toSeq.map(Uri.Segment(_, keepEscapes))
+    val resolved = base.addPathSegments(segments)
     if (query.length > 1) resolved.addQuerySegment(Uri.QuerySegment.Plain(query.drop(1), identity[String])) else resolved
+  }
+
+  private val pathCharacters: Set[Char] = (('a' to 'z') ++ ('A' to 'Z') ++ ('0' to '9') ++ "-._~!$&'()*+,;=:@%").toSet
+
+  private def keepEscapes(segment: String): String = {
+    val out = new StringBuilder
+    segment.codePoints().forEach { codePoint =>
+      if (codePoint < 128 && pathCharacters.contains(codePoint.toChar)) { val _ = out.append(codePoint.toChar) }
+      else new String(Character.toChars(codePoint)).getBytes(UTF_8).foreach(byte => out.append(f"%%${byte & 0xff}%02X"))
+    }
+    out.toString
   }
 }
