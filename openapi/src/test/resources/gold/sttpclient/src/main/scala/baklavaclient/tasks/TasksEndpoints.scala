@@ -19,9 +19,10 @@ object TasksEndpoints {
       fields: Option[Seq[String]] = None
   ): Request[Either[ResponseException[String], Seq[Task]]] = {
     basicRequest
-      .get(baseUri.addPath("projects", s"$projectId", "tasks")        .addParams(label.map(value => "label" -> value.toString): _*)
-        .addParam("assigneeIds", if (assigneeIds.isEmpty) None else Some(assigneeIds.map(_.toString).mkString(",")))
-        .addParam("fields", fields.filter(_.nonEmpty).map(_.map(_.toString).mkString("|"))))
+      .get(Seq[Option[Uri.QuerySegment]](
+          Option.when(assigneeIds.nonEmpty)(Uri.QuerySegment.KeyValue("assigneeIds", assigneeIds.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString(","), identity[String], identity[String])),
+          fields.filter(_.nonEmpty).map(values => Uri.QuerySegment.KeyValue("fields", values.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString("%7C"), identity[String], identity[String]))
+        ).flatten.foldLeft(baseUri.addPath("projects", s"$projectId", "tasks")        .addParams(label.map(value => "label" -> value.toString): _*))(_.addQuerySegment(_)))
       .header("Authorization", s"Bearer ${oauth2Token}")
       .response(asJson[Seq[Task]])
   }

@@ -331,9 +331,17 @@ class BaklavaSttpClientGeneratorSpec extends AnyFunSpec with Matchers {
       content should include("pipe: Option[Seq[Int]] = None")
       content should include(""".addParams(exploded.map(value => "exploded" -> value.toString): _*)""")
       content should include(""".addParams(optionalExploded.toSeq.flatten.map(value => "optionalExploded" -> value.toString): _*)""")
-      content should include(""".addParam("comma", if (comma.isEmpty) None else Some(comma.map(_.toString).mkString(",")))""")
-      content should include(""".addParam("pipe", pipe.filter(_.nonEmpty).map(_.map(_.toString).mkString("|")))""")
-      content should include(""".addParam("space", if (space.isEmpty) None else Some(space.map(_.toString).mkString(" ")))""")
+      content should include("""Seq[Option[Uri.QuerySegment]](""")
+      content should include(
+        """Option.when(comma.nonEmpty)(Uri.QuerySegment.KeyValue("comma", comma.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString(","), identity[String], identity[String]))"""
+      )
+      content should include(
+        """pipe.filter(_.nonEmpty).map(values => Uri.QuerySegment.KeyValue("pipe", values.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString("%7C"), identity[String], identity[String]))"""
+      )
+      content should include(
+        """Option.when(space.nonEmpty)(Uri.QuerySegment.KeyValue("space", space.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString("%20"), identity[String], identity[String]))"""
+      )
+      content should include(""").flatten.foldLeft(baseUri.addPath("items")""")
     }
 
     it("renders a single path value with its style's prefix") {
@@ -371,7 +379,9 @@ class BaklavaSttpClientGeneratorSpec extends AnyFunSpec with Matchers {
 
       content should include("simple: Seq[Int]")
       content should include(
-        """baseUri.addPath("a", simple.mkString(","), "b", label.mkString(".", ".", ""), "c", matrix.mkString(";matrix=", ";matrix=", ""))"""
+        """baseUri.addPath("a").addPathSegment(Uri.Segment(simple.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString("", ",", ""), identity[String]))""" +
+          """.addPath("b").addPathSegment(Uri.Segment(label.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString(".", ".", ""), identity[String]))""" +
+          """.addPath("c").addPathSegment(Uri.Segment(matrix.map(value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")).mkString(";matrix=", ";matrix=", ""), identity[String]))"""
       )
     }
   }
