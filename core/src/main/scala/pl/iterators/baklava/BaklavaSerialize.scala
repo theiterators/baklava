@@ -101,9 +101,141 @@ case class BaklavaSchemaSerializable(
     typeName: Option[String] = None
 ) extends Serializable {
   def key: String = typeName.getOrElse(className)
+
+  def this(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ) =
+    this(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      Nil,
+      None,
+      None,
+      None
+    )
+
+  def copy(
+      className: String = this.className,
+      `type`: SchemaType = this.`type`,
+      format: Option[String] = this.format,
+      properties: Map[String, BaklavaSchemaSerializable] = this.properties,
+      items: Option[BaklavaSchemaSerializable] = this.items,
+      `enum`: Option[Set[String]] = this.`enum`,
+      required: Boolean = this.required,
+      additionalProperties: Boolean = this.additionalProperties,
+      default: Option[Json] = this.default,
+      description: Option[String] = this.description,
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable] = this.additionalPropertiesSchema,
+      nullable: Boolean = this.nullable,
+      oneOf: Seq[BaklavaSchemaSerializable] = this.oneOf,
+      discriminator: Option[SchemaDiscriminator] = this.discriminator,
+      ref: Option[String] = this.ref,
+      typeName: Option[String] = this.typeName
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      oneOf,
+      discriminator,
+      ref,
+      typeName
+    )
+
+  def copy(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      oneOf,
+      discriminator,
+      ref,
+      typeName
+    )
 }
 
 object BaklavaSchemaSerializable {
+  def apply(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable
+    )
+
   def apply[T](schema: Schema[T]): BaklavaSchemaSerializable = serialize(schema, Nil)
 
   private def serialize(schema: Schema[?], ancestors: List[AnyRef]): BaklavaSchemaSerializable = {

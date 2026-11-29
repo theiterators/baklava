@@ -12,9 +12,27 @@ final case class TsZodDialect(
     filePart: String,
     emptyUnion: String,
     dateTimeType: String = "string"
-)
+) {
+  def this(dateTime: String, email: String, uuid: String, filePart: String, emptyUnion: String) =
+    this(dateTime, email, uuid, filePart, emptyUnion, "string")
+
+  def copy(
+      dateTime: String = this.dateTime,
+      email: String = this.email,
+      uuid: String = this.uuid,
+      filePart: String = this.filePart,
+      emptyUnion: String = this.emptyUnion,
+      dateTimeType: String = this.dateTimeType
+  ): TsZodDialect = new TsZodDialect(dateTime, email, uuid, filePart, emptyUnion, dateTimeType)
+
+  def copy(dateTime: String, email: String, uuid: String, filePart: String, emptyUnion: String): TsZodDialect =
+    new TsZodDialect(dateTime, email, uuid, filePart, emptyUnion, dateTimeType)
+}
 
 object TsZodDialect {
+  def apply(dateTime: String, email: String, uuid: String, filePart: String, emptyUnion: String): TsZodDialect =
+    new TsZodDialect(dateTime, email, uuid, filePart, emptyUnion)
+
   val tsRest: TsZodDialect =
     TsZodDialect(
       dateTime = "z.coerce.date()",
@@ -72,6 +90,8 @@ class TsZodRenderer(
     refByClass: String => Option[String] = _ => None,
     lazyTargets: Set[String] = Set.empty
 ) {
+
+  def this(dialect: TsZodDialect, refs: BaklavaSchemaSerializable => Option[String]) = this(dialect, refs, _ => None, Set.empty)
 
   /** Render a hoisted schema's defining expression: the node itself inlines, nested schemas may still resolve through `refs`.
     */

@@ -125,6 +125,12 @@ object TsSchemaRefs {
   def schemasFileContent(
       refs: Map[BaklavaSchemaSerializable, String],
       definitionWithRefs: BaklavaSchemaSerializable => String,
+      importLines: Seq[String]
+  ): String = schemasFileContent(refs, definitionWithRefs, importLines, (_: BaklavaSchemaSerializable, _: String) => None)
+
+  def schemasFileContent(
+      refs: Map[BaklavaSchemaSerializable, String],
+      definitionWithRefs: BaklavaSchemaSerializable => String,
       importLines: Seq[String] = Seq.empty,
       explicitType: (BaklavaSchemaSerializable, String) => Option[String] = (_, _) => None
   ): String = {

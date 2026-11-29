@@ -1,5 +1,3 @@
-import com.typesafe.tools.mima.core._
-
 ThisBuild / tlBaseVersion          := "2.4"
 ThisBuild / tlCiHeaderCheck        := false
 ThisBuild / tlUntaggedAreSnapshots := true
@@ -129,11 +127,6 @@ lazy val core = project
   .settings(
     name := "baklava-core",
     perScalaVersionTestSources,
-    mimaBinaryIssueFilters ++= Seq(
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.BaklavaSchemaSerializable.apply"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.BaklavaSchemaSerializable.copy"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.BaklavaSchemaSerializable.this")
-    ),
     // Hearth's cross-quotes expand to code carrying @nowarn, which 2.13 flags when there is nothing to suppress
     scalacOptions ++= (if (scalaVersion.value.startsWith("2.")) Seq("-Wconf:msg=@nowarn annotation does not suppress:s") else Nil),
     libraryDependencies ++=
@@ -183,14 +176,7 @@ lazy val tscommon = project
   .in(file("tscommon"))
   .dependsOn(core)
   .settings(
-    name := "baklava-tscommon",
-    mimaBinaryIssueFilters ++= Seq(
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.tscommon.TsSchemaRefs.schemasFileContent"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.tscommon.TsZodDialect.apply"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.tscommon.TsZodDialect.copy"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.tscommon.TsZodDialect.this"),
-      ProblemFilters.exclude[DirectMissingMethodProblem]("pl.iterators.baklava.tscommon.TsZodRenderer.this")
-    )
+    name := "baklava-tscommon"
   )
 
 lazy val tsrest = project
