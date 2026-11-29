@@ -80,8 +80,8 @@ export async function listTasks(client: BaklavaClient, params: {
 }): Promise<Task[]> {
   const url = new URL(`${client.baseUrl}/projects/${encodeURIComponent(String(params.projectId))}/tasks`);
   if (params?.label !== undefined) for (const value of params.label) url.searchParams.append("label", String(value));
-  if (params?.assigneeIds !== undefined && params.assigneeIds.length > 0) url.searchParams.set("assigneeIds", params.assigneeIds.map(String).join(","));
-  if (params?.fields !== undefined && params.fields.length > 0) url.searchParams.set("fields", params.fields.map(String).join("|"));
+  if (params?.assigneeIds !== undefined && params.assigneeIds.length > 0) url.search = (url.search ? `${url.search}&` : "") + "assigneeIds=" + params.assigneeIds.map((value) => encodeURIComponent(String(value))).join(",");
+  if (params?.fields !== undefined && params.fields.length > 0) url.search = (url.search ? `${url.search}&` : "") + "fields=" + params.fields.map((value) => encodeURIComponent(String(value))).join("%7C");
   let __ret!: Task[];
   const res = await client.fetch(url.toString(), {
     method: "GET",

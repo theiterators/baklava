@@ -263,14 +263,27 @@ class BaklavaTsFetchGeneratorSpec extends AnyFunSpec with Matchers {
         """if (params?.exploded !== undefined) for (const value of params.exploded) url.searchParams.append("exploded", String(value));"""
       )
       ts should include(
-        """if (params?.comma !== undefined && params.comma.length > 0) url.searchParams.set("comma", params.comma.map(String).join(","));"""
+        """if (params?.comma !== undefined && params.comma.length > 0) url.search = (url.search ? `${url.search}&` : "") + "comma=" + params.comma.map((value) => encodeURIComponent(String(value))).join(",");"""
       )
       ts should include(
-        """if (params?.pipe !== undefined && params.pipe.length > 0) url.searchParams.set("pipe", params.pipe.map(String).join("|"));"""
+        """if (params?.pipe !== undefined && params.pipe.length > 0) url.search = (url.search ? `${url.search}&` : "") + "pipe=" + params.pipe.map((value) => encodeURIComponent(String(value))).join("%7C");"""
       )
       ts should include(
-        """if (params?.space !== undefined && params.space.length > 0) url.searchParams.set("space", params.space.map(String).join(" "));"""
+        """if (params?.space !== undefined && params.space.length > 0) url.search = (url.search ? `${url.search}&` : "") + "space=" + params.space.map((value) => encodeURIComponent(String(value))).join("%20");"""
       )
+    }
+
+    it("appends delimited collections after every searchParams call, so URLSearchParams never re-encodes their delimiter") {
+      val call = withParams(
+        getCall("/items", tag = Some("Items")),
+        queryParams = Seq(
+          BaklavaQueryParamSerializable("comma", None, ids, collectionStyle = CollectionStyle.CommaSeparated),
+          BaklavaQueryParamSerializable("exploded", None, ids)
+        )
+      )
+      val ts = generateAndRead("src/items/endpoints.ts", Seq(call))
+
+      ts.indexOf("url.searchParams.append(\"exploded\"") should be < ts.indexOf("\"comma=\"")
     }
 
     it("renders a single path value with its style's prefix") {

@@ -8,7 +8,7 @@ sealed abstract class CollectionStyle(
     val style: String,
     val explode: Boolean,
     val delimiter: Option[String],
-    wireDelimiter: Option[String]
+    private[baklava] val wireDelimiter: Option[String]
 ) extends Product
     with Serializable {
 
