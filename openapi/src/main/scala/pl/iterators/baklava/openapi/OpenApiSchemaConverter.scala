@@ -6,7 +6,11 @@ import pl.iterators.baklava.*
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 
-final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jsonToJavaObject: io.circe.Json => Object) {
+final private[openapi] class OpenApiSchemaConverter(
+    refTargets: Set[String],
+    reserved: Set[String],
+    jsonToJavaObject: io.circe.Json => Object
+) {
 
   private val registered     = mutable.LinkedHashMap.empty[String, Schema[?]]
   private val definitionName = mutable.Map.empty[String, String]
@@ -37,7 +41,7 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
     definitionName.getOrElseUpdate(key, uniqueName(className))
 
   private def uniqueName(base: String): String = {
-    val taken = registered.keySet ++ definitionName.values ++ taggedName.values
+    val taken = reserved ++ registered.keySet ++ definitionName.values ++ taggedName.values
     if (!taken.contains(base)) base
     else Iterator.from(2).map(i => s"$base$i").find(n => !taken.contains(n)).get
   }
@@ -46,11 +50,12 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
 
   private def referenceTo(name: String, site: BaklavaSchemaSerializable): Schema[?] = {
     val ref = new Schema[String]().$ref(refPath(name))
-    if (!site.nullable && site.description.isEmpty) ref
+    if (!site.nullable && site.description.isEmpty && site.default.isEmpty) ref
     else {
       val wrapper = new ComposedSchema().allOf(List[Schema[?]](ref).asJava)
       site.description.foreach(wrapper.setDescription)
       if (site.nullable) wrapper.setNullable(true)
+      site.default.map(jsonToJavaObject).foreach(wrapper.setDefault)
       wrapper
     }
   }
@@ -161,7 +166,11 @@ final private[openapi] class OpenApiSchemaConverter(refTargets: Set[String], jso
 }
 
 private[openapi] object OpenApiSchemaConverter {
-  def forCalls(calls: Seq[BaklavaSerializableCall], jsonToJavaObject: io.circe.Json => Object): OpenApiSchemaConverter = {
+  def forCalls(
+      calls: Seq[BaklavaSerializableCall],
+      reserved: Set[String],
+      jsonToJavaObject: io.circe.Json => Object
+  ): OpenApiSchemaConverter = {
     def refs(schema: BaklavaSchemaSerializable): Seq[String] =
       schema.ref.toSeq ++ (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).flatMap(refs)
     val schemas = calls.flatMap { call =>
@@ -169,6 +178,6 @@ private[openapi] object OpenApiSchemaConverter {
       call.request.pathParametersSeq.map(_.schema) ++ call.request.queryParametersSeq.map(_.schema) ++
       call.request.responseHeaders.map(_.schema)
     }
-    new OpenApiSchemaConverter(schemas.flatMap(refs).toSet, jsonToJavaObject)
+    new OpenApiSchemaConverter(schemas.flatMap(refs).toSet, reserved, jsonToJavaObject)
   }
 }

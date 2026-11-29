@@ -1502,6 +1502,7 @@ components:
                 nullable: true
                 allOf:
                 - $ref: "#/components/schemas/Folder"
+                default: null
             x-class: FileEntry
       x-class: Folder
     GraphNode:

@@ -25,7 +25,8 @@ object BaklavaDslFormatterOpenAPIWorker {
     }
     val _ = openAPI.components(components)
 
-    val converter = OpenApiSchemaConverter.forCalls(calls, jsonToJavaObject)
+    val existingSchemas = Option(components.getSchemas).map(_.asScala.keySet.toSet).getOrElse(Set.empty)
+    val converter       = OpenApiSchemaConverter.forCalls(calls, existingSchemas, jsonToJavaObject)
 
     calls.groupBy(_.request.symbolicPath).toList.sortBy(_._1).foreach { case (path, calls) =>
       val pathItem = new io.swagger.v3.oas.models.PathItem()
@@ -223,10 +224,7 @@ object BaklavaDslFormatterOpenAPIWorker {
       openAPI.path(path, pathItem)
     }
 
-    val existingSchemas = Option(components.getSchemas).map(_.asScala.keySet.toSet).getOrElse(Set.empty)
-    converter.components.foreach { case (name, schema) =>
-      if (!existingSchemas.contains(name)) { val _ = components.addSchemas(name, schema) }
-    }
+    converter.components.foreach { case (name, schema) => components.addSchemas(name, schema) }
   }
 
   private def buildSecurityScheme(

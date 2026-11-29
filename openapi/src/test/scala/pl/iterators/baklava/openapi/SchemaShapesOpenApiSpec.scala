@@ -23,6 +23,7 @@ object SchemaShapesOpenApiFixtures {
   final case class Add(left: Expr, right: Expr) extends Expr
 
   final case class Category(name: String, children: List[Category], parent: Option[Category])
+  final case class Shelf(name: String, top: Option[Category] = None)
 
   object v1 {
     final case class Node(id: Int, children: List[Node])
@@ -158,6 +159,37 @@ class SchemaShapesOpenApiSpec extends AnyFunSpec with Matchers {
       val openAPI = generate(old)
       requestSchema(openAPI).get$ref shouldBe "#/components/schemas/Category"
       component(openAPI, "Category").getProperties.get("children").getItems.get$ref shouldBe "#/components/schemas/Category"
+    }
+  }
+
+  describe("a field whose type is a component") {
+    it("keeps its default on the reference") {
+      val shelf = requestSchema(generate(body(implicitly[Schema[Shelf]])))
+      io.swagger.v3.core.util.Json.mapper().writeValueAsString(shelf.getProperties.get("top")) should include(""""default":null""")
+    }
+  }
+
+  describe("a schema the user already declared in components") {
+    it("keeps its name, and generated definitions with the same name get the next free one") {
+      val openAPI = new OpenAPI()
+      val own     = new OpenApiSchema[String]()
+      own.setType("string")
+      openAPI.components(new io.swagger.v3.oas.models.Components().addSchemas("Category", own).addSchemas("Card", own))
+      BaklavaDslFormatterOpenAPIWorker.generateForCalls(
+        openAPI,
+        Seq(
+          body(implicitly[Schema[Category]], "/categories"),
+          body(Schema.derivedSum[Payment](SumEncoding.Discriminator("type")), "/payments")
+        )
+      )
+      component(openAPI, "Category") should be theSameInstanceAs own
+      component(openAPI, "Card") should be theSameInstanceAs own
+      openAPI.getPaths.get("/categories").getPost.getRequestBody.getContent.get("application/json").getSchema.get$ref shouldBe
+      "#/components/schemas/Category2"
+      component(openAPI, "Category2").getProperties.get("children").getItems.get$ref shouldBe "#/components/schemas/Category2"
+      val payment =
+        openAPI.getPaths.get("/payments").getPost.getRequestBody.getContent.get("application/json").getSchema.asInstanceOf[ComposedSchema]
+      payment.getDiscriminator.getMapping.get("Card") shouldBe "#/components/schemas/Card2"
     }
   }
 
