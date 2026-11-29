@@ -15,6 +15,9 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
     if (automatic && NestedLookup.active) run[A](MIO.fail(Declined))
     else derivedWith[A](self)(deriveStructurally[A](_).map(_.toRight(NotDerivable(Type.plainPrint[A]))))
 
+  def deriveObjectSchema[A: Type](self: Expr[SchemaDerivation]): Expr[Schema[A]] =
+    derivedWith[A](self)(deriveProductOrObject[A](_).map(_.toRight(NotDerivable(Type.plainPrint[A]))))
+
   def deriveSumSchema[A: Type](self: Expr[SchemaDerivation], encoding: Expr[SumEncoding]): Expr[Schema[A]] =
     derivedWith[A](self)(deriveSum[A](_, encoding).map(_.toRight(NotASum(Type.plainPrint[A]))))
 
@@ -37,12 +40,16 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
     case Declined              => s"Schema[$typeName] is derived by the enclosing derivation"
     case NotDerivable(missing) =>
       s"cannot derive Schema[$missing]: only case classes, case objects and value classes are derived, and no Schema[$missing] is in scope"
+    case SelfContainingValueClass(valueClass) =>
+      s"cannot derive Schema[$valueClass]: it is a value class that contains itself, so it cannot be documented as the value it wraps; use Schema.derivedAsObject[$valueClass] or define a Schema[$valueClass]"
     case NotASum(sum) =>
       s"cannot derive Schema[$sum] with derivedSum: only sealed traits and enums whose subtypes are case classes or case objects are supported"
     case other => s"cannot derive Schema[$typeName]: $other"
   }
 
-  final private class Ctx(val self: Expr[SchemaDerivation], val cache: MLocal[ValDefsCache])
+  final private class Ctx(val self: Expr[SchemaDerivation], val cache: MLocal[ValDefsCache]) {
+    val unwrapping: scala.collection.mutable.Set[String] = scala.collection.mutable.Set.empty
+  }
 
   private def deriveNested[A: Type](ctx: Ctx): MIO[Expr[Schema[A]]] = {
     implicit val SchemaA: Type[Schema[A]] = Types.Schema[A]
@@ -77,8 +84,17 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
     val key                               = cacheKey[A]
     val builder                           = ValDefBuilder.ofLazy[Schema[A]]("schema")
     for {
-      _   <- ctx.cache.forwardDeclare(key, builder)
-      b   <- body
+      _     <- ctx.cache.forwardDeclare(key, builder)
+      outer <- MIO.pure(()).map { _ =>
+        val saved = ctx.unwrapping.toSet
+        ctx.unwrapping.clear()
+        saved
+      }
+      b <- body
+      _ <- MIO.pure(()).map { _ =>
+        ctx.unwrapping.clear()
+        ctx.unwrapping ++= outer
+      }
       _   <- ctx.cache.buildCachedWith(key, builder)(_ => b)
       ref <- ctx.cache.get0Ary[Schema[A]](key)
     } yield ref
@@ -124,14 +140,36 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
     }
 
   private def deriveValueClass[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] =
-    if (!(Type[A] <:< Types.AnyVal) || Type.isPrimitive[A]) MIO.pure(None)
+    valueClassParam[A] match {
+      case Some(param) =>
+        import param.tpe.Underlying as F
+        val key = cacheKey[A]
+        MIO.pure(()).flatMap { _ =>
+          if (ctx.unwrapping.contains(key)) MIO.fail(SelfContainingValueClass(Type.plainPrint[A]))
+          else {
+            ctx.unwrapping += key
+            deriveNested[F](ctx).map { inner =>
+              ctx.unwrapping -= key
+              Some(unwrappedExpr[A, F](inner))
+            }
+          }
+        }
+      case None => MIO.pure(None)
+    }
+
+  private def valueClassParam[A: Type]: Option[Parameter] =
+    if (!(Type[A] <:< Types.AnyVal) || Type.isPrimitive[A]) None
     else
-      CaseClass.parse[A].toOption.map(_.primaryConstructor.parameters.flatMap(_.values).filterNot(_.isImplicit)) match {
-        case Some(List(param)) =>
-          import param.tpe.Underlying as F
-          deriveNested[F](ctx).map(inner => Some(unwrappedExpr[A, F](inner)))
-        case _ => MIO.pure(None)
+      CaseClass.parse[A].toOption.map(_.primaryConstructor.parameters.flatMap(_.values).filterNot(_.isImplicit)).collect {
+        case List(param) => param
       }
+
+  private def unwrapsValueClass[A: Type]: Boolean =
+    Types.Option.unapply(Type[A]) match {
+      case Some(inner) if Type[A] =:= Types.Option[inner.Underlying](using inner.Underlying) =>
+        unwrapsValueClass(using inner.Underlying)
+      case _ => valueClassParam[A].isDefined && existingInstance[A](Types.Schema[A]).isEmpty
+    }
 
   private def unwrappedExpr[A: Type, F: Type](inner: Expr[Schema[F]]): Expr[Schema[A]] =
     Expr.quote(Expr.splice(inner).asInstanceOf[_root_.pl.iterators.baklava.Schema[A]])
@@ -162,6 +200,8 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
       val defaultValue =
         if (param.hasDefault) platformDefaultValue[A](param.index).orElse(hearthDefaultValue(param)) else None
       val default: Expr[Option[Any]] = defaultValue match {
+        case Some(value) if unwrapsValueClass[F] =>
+          Expr.quote(_root_.scala.Some(_root_.pl.iterators.baklava.SchemaDerivation.valueClassDefault(Expr.splice(value))))
         case Some(value) => Expr.quote(_root_.scala.Some(Expr.splice(value)))
         case None        => Expr.quote(_root_.scala.None)
       }
@@ -324,7 +364,8 @@ private[baklava] object SchemaMacrosImpl {
     }
   }
 
-  case object Declined                            extends Exception with scala.util.control.NoStackTrace
-  final case class NotDerivable(typeName: String) extends Exception with scala.util.control.NoStackTrace
-  final case class NotASum(typeName: String)      extends Exception with scala.util.control.NoStackTrace
+  case object Declined                                        extends Exception with scala.util.control.NoStackTrace
+  final case class NotDerivable(typeName: String)             extends Exception with scala.util.control.NoStackTrace
+  final case class NotASum(typeName: String)                  extends Exception with scala.util.control.NoStackTrace
+  final case class SelfContainingValueClass(typeName: String) extends Exception with scala.util.control.NoStackTrace
 }

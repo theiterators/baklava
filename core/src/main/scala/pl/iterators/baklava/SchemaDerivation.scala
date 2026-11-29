@@ -57,6 +57,12 @@ object SchemaDerivation {
     lazy val schema: Schema[?] = schemaThunk()
   }
 
+  def valueClassDefault(value: Any): Any = value match {
+    case Some(inner)                                   => Some(valueClassDefault(inner))
+    case product: Product if product.productArity == 1 => product.productElement(0)
+    case other                                         => other
+  }
+
   object Field {
     def deferred(label: String, schema: => Schema[?], default: Option[Any]): Field = new Field(label, () => schema, default)
   }

@@ -39,6 +39,16 @@ object SchemaShapesFixtures {
   }
   final case class Tree[A](value: A, children: List[Tree[A]])
 
+  final case class WithIdDefaults(owner: UserId = UserId(5), maybe: Option[UserId] = Some(UserId(6)))
+
+  final case class OrderId(value: Long) extends AnyVal
+  object OrderId {
+    implicit val schema: Schema[OrderId] = Schema.derivedAsObject[OrderId]
+  }
+  final case class Order2(id: OrderId, previous: Option[OrderId])
+
+  final case class SelfPath(next: Option[SelfPath]) extends AnyVal
+
   object SnakeSchemas extends SchemaDerivation with SchemaDefaults {
     override def transformConstructorName(name: String): String = SchemaNameTransform.snakeCase(name)
   }
@@ -163,6 +173,25 @@ class SchemaShapesSpec extends AnyFunSpec with Matchers {
       schema.properties("maybe").nullable shouldBe true
       schema.properties("maybe").`type` shouldBe SchemaType.IntegerType
       schema.properties("tags").`type` shouldBe SchemaType.ArrayType
+    }
+
+    it("document a default as the value they wrap") {
+      val serialized = BaklavaSchemaSerializable(implicitly[Schema[WithIdDefaults]])
+      serialized.properties("owner").default shouldBe Some(io.circe.Json.fromLong(5L))
+      serialized.properties("maybe").default shouldBe Some(io.circe.Json.fromLong(6L))
+    }
+
+    it("can be documented as an object with derivedAsObject, also where they are nested") {
+      val schema = implicitly[Schema[OrderId]]
+      schema.`type` shouldBe SchemaType.ObjectType
+      schema.properties("value").format shouldBe Some("int64")
+      val order = implicitly[Schema[Order2]]
+      order.properties("id").`type` shouldBe SchemaType.ObjectType
+      order.properties("previous").properties.keySet shouldBe Set("value")
+    }
+
+    it("that contain themselves are reported instead of derived") {
+      assertTypeError("Schema.derived[SelfPath]")
     }
 
     it("get an instance of their own") {

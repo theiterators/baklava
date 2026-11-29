@@ -779,7 +779,18 @@ implicit val exprSchema: Schema[Expr] = Schema.derivedSum[Expr](SumEncoding.Disc
 
 ### Value Classes
 
-A case class that extends `AnyVal` is documented as the value it wraps, matching codecs that encode it unwrapped (circe's `deriveUnwrapped*`, jsoniter-scala's default): `case class UserId(value: Long) extends AnyVal` is an `integer` with format `int64`. If your codecs write it as an object, define its schema with `Schema.derived` on a regular case class instead.
+A case class that extends `AnyVal` is documented as the value it wraps, matching codecs that encode it unwrapped (circe's `deriveUnwrapped*`, jsoniter-scala's default): `case class UserId(value: Long) extends AnyVal` is an `integer` with format `int64`, and a default such as `owner: UserId = UserId(5)` is documented as `5`. Before this, value classes were documented as objects (`{"value": 5}`).
+
+If your codecs write a value class as an object, as circe's `deriveCodec` does, derive its schema with `Schema.derivedAsObject` and put it in the companion object, so every occurrence finds it:
+
+```scala
+final case class OrderId(value: Long) extends AnyVal
+object OrderId {
+  implicit val schema: Schema[OrderId] = Schema.derivedAsObject[OrderId]
+}
+```
+
+A value class that contains itself, such as `case class Path(next: Option[Path]) extends AnyVal`, cannot be documented as the value it wraps, so derivation reports it. Use `Schema.derivedAsObject` for it, or define its schema yourself.
 
 ### Either
 
