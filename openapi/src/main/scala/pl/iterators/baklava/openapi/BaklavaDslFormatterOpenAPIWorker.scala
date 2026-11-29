@@ -406,7 +406,7 @@ object BaklavaDslFormatterOpenAPIWorker {
   }
 
   private def combinedBodySchema(schemas: Seq[BaklavaSchemaSerializable]): Option[Schema[?]] =
-    schemas.distinct match {
+    BaklavaSchemaSerializable.distinctBodies(schemas) match {
       case Seq()       => None
       case Seq(single) => Some(baklavaSchemaToOpenAPISchema(single))
       case many        => Some(new io.swagger.v3.oas.models.media.ComposedSchema().oneOf(many.map(baklavaSchemaToOpenAPISchema).asJava))

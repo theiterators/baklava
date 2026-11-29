@@ -164,7 +164,7 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
       )
     }
 
-    val requestSchemas     = calls.flatMap(_.request.bodySchema).distinct
+    val requestSchemas     = BaklavaSchemaSerializable.distinctBodies(calls.flatMap(_.request.bodySchema))
     val requestSchemaBlock = Option.when(requestSchemas.nonEmpty) {
       requestSchemas.map { schema =>
         val label = if (requestSchemas.size == 1) "Request schema" else s"Request schema: ${escHtml(schema.className)}"

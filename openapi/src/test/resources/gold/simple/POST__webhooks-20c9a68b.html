@@ -39,24 +39,7 @@
 <h1><span class="method method-POST">POST</span> <span class="path">/webhooks</span></h1>
 <div class="card"><div class="card-header">Overview</div><div class="card-body"><dl class="meta-grid"><dt>Summary</dt><dd>Deliver webhook</dd><dt>Description</dt><dd>Accept a webhook payload</dd><dt>Operation ID</dt><dd><code>deliverWebhook</code></dd><dt>Tags</dt><dd><span class="tag">Webhooks</span></dd></dl></div></div>
 <div class="card"><div class="card-header">Security</div><div class="card-body"><p>apiKey <span class="tag">apiKey</span></p></div></div>
-<div class="card"><div class="card-header">Request body</div><div class="card-body"><details><summary>Request schema: WebhookPayload (JSON Schema v7)</summary><pre>{
-  "$schema" : "http://json-schema.org/draft-07/schema#",
-  "title" : "WebhookPayload",
-  "type" : "object",
-  "properties" : {
-    "event" : {
-      "type" : "string"
-    },
-    "data" : {
-      "type" : "string"
-    }
-  },
-  "required" : [
-    "data",
-    "event"
-  ],
-  "additionalProperties" : false
-}</pre></details><details><summary>Request schema: WebhookBatch (JSON Schema v7)</summary><pre>{
+<div class="card"><div class="card-header">Request body</div><div class="card-body"><details><summary>Request schema: WebhookBatch (JSON Schema v7)</summary><pre>{
   "$schema" : "http://json-schema.org/draft-07/schema#",
   "title" : "WebhookBatch",
   "type" : "object",
@@ -84,6 +67,23 @@
   },
   "required" : [
     "events"
+  ],
+  "additionalProperties" : false
+}</pre></details><details><summary>Request schema: WebhookPayload (JSON Schema v7)</summary><pre>{
+  "$schema" : "http://json-schema.org/draft-07/schema#",
+  "title" : "WebhookPayload",
+  "type" : "object",
+  "properties" : {
+    "event" : {
+      "type" : "string"
+    },
+    "data" : {
+      "type" : "string"
+    }
+  },
+  "required" : [
+    "data",
+    "event"
   ],
   "additionalProperties" : false
 }</pre></details></div></div>

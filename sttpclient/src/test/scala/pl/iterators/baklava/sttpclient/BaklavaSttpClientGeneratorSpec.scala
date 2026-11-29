@@ -237,6 +237,22 @@ class BaklavaSttpClientGeneratorSpec extends AnyFunSpec with Matchers {
       content should include(".body(body.asJson.noSpaces)")
     }
 
+    it("keeps a typed body when only a failed call sends a different type (#139)") {
+      cleanSrc()
+      val voice = namedObject("VoiceCommand", Map("voice" -> Schema.stringSchema))
+      val text  = namedObject("TextCommand", Map("text" -> Schema.stringSchema))
+      val base  = getCall("/commands", tag = Some("Commands")).let(c => c.copy(request = c.request.copy(method = Some(Method("POST")))))
+      def sending(schema: BaklavaSchemaSerializable, status: Int) = base.copy(
+        request = base.request.copy(bodySchema = Some(schema)),
+        response = base.response.copy(status = StatusCode(status), requestContentType = Some("application/json"))
+      )
+
+      val content =
+        generateAndRead("src/main/scala/baklavaclient/commands/CommandsEndpoints.scala", Seq(sending(text, 400), sending(voice, 201)))
+      content should include("body: VoiceCommand")
+      content should include(".body(body.asJson.noSpaces)")
+    }
+
     it("keeps the raw `bodyJson: String` path for endpoints whose schema isn't a named case class") {
       cleanSrc()
       val content = generateAndRead(

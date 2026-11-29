@@ -1125,16 +1125,6 @@ paths:
             schema:
               oneOf:
               - required:
-                - data
-                - event
-                type: object
-                properties:
-                  event:
-                    type: string
-                  data:
-                    type: string
-                x-class: WebhookPayload
-              - required:
                 - events
                 type: object
                 properties:
@@ -1152,6 +1142,16 @@ paths:
                           type: string
                       x-class: WebhookPayload
                 x-class: WebhookBatch
+              - required:
+                - data
+                - event
+                type: object
+                properties:
+                  event:
+                    type: string
+                  data:
+                    type: string
+                x-class: WebhookPayload
             examples:
               Legacy plain-text ack:
                 value:

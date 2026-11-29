@@ -216,7 +216,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
     val pathParams      = req.pathParametersSeq
     val queryParams     = req.queryParametersSeq
     val declaredHeaders = req.headersSeq.filterNot(h => isSpecialHeader(h.name))
-    val bodySchemas     = endpointCalls.flatMap(_.request.bodySchema).filterNot(isEmptyBodyInstance).distinct
+    val bodySchemas     = BaklavaSchemaSerializable.requestBodies(endpointCalls).filterNot(isEmptyBodyInstance)
     val bodyType        = bodySchemas.map(tsType).distinct match {
       case Seq()       => None
       case Seq(single) => Some(single)

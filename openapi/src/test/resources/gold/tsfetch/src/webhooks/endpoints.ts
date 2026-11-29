@@ -3,7 +3,7 @@ import type { WebhookAck, WebhookBatch, WebhookPayload, WebhookQueued } from "./
 
 /** Deliver webhook — Accept a webhook payload */
 export async function deliverWebhook(client: BaklavaClient, params: {
-  body: WebhookPayload | WebhookBatch;
+  body: WebhookBatch | WebhookPayload;
 }): Promise<WebhookAck | WebhookQueued | string> {
   const url = new URL(`${client.baseUrl}/webhooks`);
   let __ret!: WebhookAck | WebhookQueued | string;

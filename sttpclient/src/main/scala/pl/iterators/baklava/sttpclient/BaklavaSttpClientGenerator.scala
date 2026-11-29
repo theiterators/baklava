@@ -264,7 +264,7 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
   }
 
   private def requestBodySchemas(endpointCalls: Seq[BaklavaSerializableCall]): Seq[BaklavaSchemaSerializable] =
-    endpointCalls.flatMap(_.request.bodySchema).filterNot(isEmptyBodyInstance).distinct
+    BaklavaSchemaSerializable.requestBodies(endpointCalls).filterNot(isEmptyBodyInstance)
 
   private def uniformTypedRequestSchema(bodySchemas: Seq[BaklavaSchemaSerializable]): Option[BaklavaSchemaSerializable] =
     if (bodySchemas.map(scalaType).distinct.size == 1) bodySchemas.headOption.filter(isTypedBodySchema) else None

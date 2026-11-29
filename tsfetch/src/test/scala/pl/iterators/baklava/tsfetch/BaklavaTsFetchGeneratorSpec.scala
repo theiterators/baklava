@@ -195,8 +195,20 @@ class BaklavaTsFetchGeneratorSpec extends AnyFunSpec with Matchers {
         response = base.response.copy(requestContentType = Some("application/json"))
       )
       val ts = generateAndRead("src/commands/endpoints.ts", Seq(sending(voice), sending(text), sending(voice)))
-      ts should include("body: VoiceCommand | TextCommand;")
+      ts should include("body: TextCommand | VoiceCommand;")
       ts should include("body: JSON.stringify(params.body),")
+    }
+
+    it("leaves out body types that only failed calls sent (#139)") {
+      val voice                                                   = namedObject("VoiceCommand", Map("voice" -> Schema.stringSchema))
+      val text                                                    = namedObject("TextCommand", Map("text" -> Schema.stringSchema))
+      val base                                                    = getCall("/commands", tag = Some("Commands"))
+      def sending(schema: BaklavaSchemaSerializable, status: Int) = base.copy(
+        request = base.request.copy(bodySchema = Some(schema)),
+        response = base.response.copy(status = StatusCode(status), requestContentType = Some("application/json"))
+      )
+      val ts = generateAndRead("src/commands/endpoints.ts", Seq(sending(text, 400), sending(voice, 201)))
+      ts should include("body: VoiceCommand;")
     }
 
     it("skips JSON.stringify when the captured request content-type is not application/json") {

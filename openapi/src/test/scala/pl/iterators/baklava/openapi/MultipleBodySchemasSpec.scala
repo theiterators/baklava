@@ -24,7 +24,7 @@ class MultipleBodySchemasSpec extends AnyFunSpec with Matchers {
 
   describe("OpenAPI response schema when one status returns several body types (#139)") {
 
-    it("documents every distinct schema as oneOf, in example order") {
+    it("documents every distinct schema as oneOf, ordered by class name") {
       val openAPI = generate(
         call(description = "Voice session", response = Some(voice)),
         call(description = "Text session", response = Some(text))
@@ -85,6 +85,36 @@ class MultipleBodySchemasSpec extends AnyFunSpec with Matchers {
       )
 
       xClasses(requestSchema(openAPI)) shouldBe Some(Seq("Ping", "TextSessionResponse", "VoiceSessionResponse"))
+    }
+
+    it("merges captures of one type that differ only in optionality or description") {
+      val optionalVoice  = BaklavaSchemaSerializable(Schema.optionSchema(Schema.derived[VoiceSessionResponse]))
+      val describedVoice = BaklavaSchemaSerializable(Schema.derived[VoiceSessionResponse].withDescription("a voice session"))
+      val openAPI        = generate(
+        call(description = "Plain", request = Some(voice)),
+        call(description = "Optional", request = Some(optionalVoice)),
+        call(description = "Described", request = Some(describedVoice))
+      )
+
+      requestSchema(openAPI) should not be a[ComposedSchema]
+      requestSchema(openAPI).getExtensions.get("x-class") shouldBe "VoiceSessionResponse"
+      requestSchema(openAPI).getNullable shouldBe true
+    }
+
+    it("orders the oneOf branches by class name, whatever order the test cases ran in") {
+      val calls = Seq(call(description = "Same", request = Some(voice)), call(description = "Same", request = Some(text)))
+
+      xClasses(requestSchema(generate(calls: _*))) shouldBe Some(Seq("TextSessionResponse", "VoiceSessionResponse"))
+      xClasses(requestSchema(generate(calls.reverse: _*))) shouldBe Some(Seq("TextSessionResponse", "VoiceSessionResponse"))
+    }
+
+    it("leaves out body types that only failed calls sent") {
+      val openAPI = generate(
+        call(description = "Created", status = 201, request = Some(voice)),
+        call(description = "Rejected", status = 400, request = Some(text))
+      )
+
+      requestSchema(openAPI).getExtensions.get("x-class") shouldBe "VoiceSessionResponse"
     }
 
     it("keeps a single plain schema when every call sends the same type") {
