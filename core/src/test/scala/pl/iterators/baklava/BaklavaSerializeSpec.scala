@@ -74,6 +74,23 @@ class BaklavaSerializeSpec extends AnyFunSpec with Matchers with BeforeAndAfterA
     deleteDir(BaklavaCallStore.default.stagingDir.resolve(BaklavaCallStore.UnscopedSuite))
   }
 
+  describe("BaklavaSchemaSerializable's 2.4.0 signatures") {
+    it("still construct and copy, keeping the fields added since") {
+      val old = BaklavaSchemaSerializable("Name", SchemaType.StringType, None, Map.empty, None, None, true, false, None, None, None, false)
+      old.oneOf shouldBe Nil
+      old.typeName shouldBe None
+      val constructed =
+        new BaklavaSchemaSerializable("Name", SchemaType.StringType, None, Map.empty, None, None, true, false, None, None, None, false)
+      constructed shouldBe old
+      val withNew = old.copy(oneOf = Seq(old), typeName = Some("com.example.Name"))
+      val copied  = withNew.copy("Other", SchemaType.StringType, None, Map.empty, None, None, false, false, None, None, None, true)
+      copied.className shouldBe "Other"
+      copied.nullable shouldBe true
+      copied.oneOf shouldBe Seq(old)
+      copied.typeName shouldBe Some("com.example.Name")
+    }
+  }
+
   describe("BaklavaSerialize.serializeCall") {
 
     it("writes the call to the default store's staging under the given suite") {

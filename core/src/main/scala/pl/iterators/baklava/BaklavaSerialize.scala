@@ -94,26 +94,192 @@ case class BaklavaSchemaSerializable(
     // Value schema for a map-like object (`additionalProperties: <schema>`); `None` otherwise.
     additionalPropertiesSchema: Option[BaklavaSchemaSerializable] = None,
     // default keeps pre-#131 serialized call files decodable
-    nullable: Boolean = false
-) extends Serializable
+    nullable: Boolean = false,
+    oneOf: Seq[BaklavaSchemaSerializable] = Nil,
+    discriminator: Option[SchemaDiscriminator] = None,
+    ref: Option[String] = None,
+    typeName: Option[String] = None
+) extends Serializable {
+  def key: String = typeName.getOrElse(className)
+
+  def this(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ) =
+    this(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      Nil,
+      None,
+      None,
+      None
+    )
+
+  def copy(
+      className: String = this.className,
+      `type`: SchemaType = this.`type`,
+      format: Option[String] = this.format,
+      properties: Map[String, BaklavaSchemaSerializable] = this.properties,
+      items: Option[BaklavaSchemaSerializable] = this.items,
+      `enum`: Option[Set[String]] = this.`enum`,
+      required: Boolean = this.required,
+      additionalProperties: Boolean = this.additionalProperties,
+      default: Option[Json] = this.default,
+      description: Option[String] = this.description,
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable] = this.additionalPropertiesSchema,
+      nullable: Boolean = this.nullable,
+      oneOf: Seq[BaklavaSchemaSerializable] = this.oneOf,
+      discriminator: Option[SchemaDiscriminator] = this.discriminator,
+      ref: Option[String] = this.ref,
+      typeName: Option[String] = this.typeName
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      oneOf,
+      discriminator,
+      ref,
+      typeName
+    )
+
+  def copy(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable,
+      oneOf,
+      discriminator,
+      ref,
+      typeName
+    )
+}
 
 object BaklavaSchemaSerializable {
-  def apply[T](schema: Schema[T]): BaklavaSchemaSerializable = {
-    BaklavaSchemaSerializable(
-      className = schema.className,
-      `type` = schema.`type`,
-      format = schema.format,
-      properties = schema.properties.map { case (k, v) => k -> BaklavaSchemaSerializable(v) },
-      items = schema.items.map(BaklavaSchemaSerializable(_)),
-      `enum` = schema.`enum`,
-      required = schema.required,
-      additionalProperties = schema.additionalProperties,
-      default = schema.default.flatMap(encodeDefault(schema.`type`)),
-      description = schema.description,
-      additionalPropertiesSchema = schema.additionalPropertiesSchema.map(BaklavaSchemaSerializable(_)),
-      nullable = schema.nullable
+  def apply(
+      className: String,
+      `type`: SchemaType,
+      format: Option[String],
+      properties: Map[String, BaklavaSchemaSerializable],
+      items: Option[BaklavaSchemaSerializable],
+      `enum`: Option[Set[String]],
+      required: Boolean,
+      additionalProperties: Boolean,
+      default: Option[Json],
+      description: Option[String],
+      additionalPropertiesSchema: Option[BaklavaSchemaSerializable],
+      nullable: Boolean
+  ): BaklavaSchemaSerializable =
+    new BaklavaSchemaSerializable(
+      className,
+      `type`,
+      format,
+      properties,
+      items,
+      `enum`,
+      required,
+      additionalProperties,
+      default,
+      description,
+      additionalPropertiesSchema,
+      nullable
     )
+
+  def apply[T](schema: Schema[T]): BaklavaSchemaSerializable = serialize(schema, Nil)
+
+  private def serialize(schema: Schema[?], ancestors: List[AnyRef]): BaklavaSchemaSerializable = {
+    val default = schema.default.flatMap(encodeDefault(schema.`type`))
+    if (ancestors.exists(_ eq schema.recursionKey))
+      BaklavaSchemaSerializable(
+        className = schema.className,
+        `type` = schema.`type`,
+        format = None,
+        properties = Map.empty,
+        items = None,
+        `enum` = None,
+        required = schema.required,
+        additionalProperties = false,
+        default = default,
+        description = schema.description,
+        nullable = schema.nullable,
+        ref = Some(schema.typeName),
+        typeName = typeNameOf(schema)
+      )
+    else {
+      val inner                                               = schema.recursionKey :: ancestors
+      def nested(child: Schema[?]): BaklavaSchemaSerializable = serialize(child, inner)
+      BaklavaSchemaSerializable(
+        className = schema.className,
+        `type` = schema.`type`,
+        format = schema.format,
+        properties = schema.properties.map { case (k, v) => k -> nested(v) },
+        items = schema.items.map(nested),
+        `enum` = schema.`enum`,
+        required = schema.required,
+        additionalProperties = schema.additionalProperties,
+        default = default,
+        description = schema.description,
+        additionalPropertiesSchema = schema.additionalPropertiesSchema.map(nested),
+        nullable = schema.nullable,
+        oneOf = schema.oneOf.map(nested),
+        discriminator = schema.discriminator,
+        typeName = typeNameOf(schema)
+      )
+    }
   }
+
+  private def typeNameOf(schema: Schema[?]): Option[String] = Some(schema.typeName).filter(_ != schema.className)
 
   /** Encode a `Schema[T].default` value as structured JSON rather than `.toString`. Primitive types pick the matching `Json.from…`
     * constructor based on `SchemaType`. Collection/object types have no generic `Encoder[T]` available here, so we fall back to a JSON
