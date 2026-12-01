@@ -115,6 +115,23 @@ object BaklavaSchemaSerializable {
     )
   }
 
+  private[baklava] def distinctBodies(schemas: Seq[BaklavaSchemaSerializable]): Seq[BaklavaSchemaSerializable] =
+    schemas
+      .groupBy(_.copy(required = true, nullable = false, default = None, description = None))
+      .toSeq
+      .sortBy { case (shape, _) => (shape.className, shape.toString) }
+      .map { case (_, variants) =>
+        variants
+          .sortBy(v => (!v.required, v.default.isDefined, v.description.isEmpty, v.toString))
+          .head
+          .copy(nullable = variants.exists(_.nullable))
+      }
+
+  private[baklava] def requestBodies(calls: Seq[BaklavaSerializableCall]): Seq[BaklavaSchemaSerializable] = {
+    val successful = calls.filter(_.response.status.isSuccess)
+    distinctBodies((if (successful.isEmpty) calls else successful).flatMap(_.request.bodySchema))
+  }
+
   /** Encode a `Schema[T].default` value as structured JSON rather than `.toString`. Primitive types pick the matching `Json.from…`
     * constructor based on `SchemaType`. Collection/object types have no generic `Encoder[T]` available here, so we fall back to a JSON
     * string (which is still technically valid JSON, just not a useful default). Users with structured defaults on custom types should
