@@ -42,6 +42,21 @@ class BaklavaSttpRequestBuildingSpec
       "https://api.example.com/x?y=1"
     }
 
+    it("sends the query exactly as it was built, keeping percent-encoded delimiters and values apart") {
+      BaklavaSttp.resolveUri(Uri.unsafeParse("https://api.example.com"), "/x?tags=a%2Cb,c&ids=1%202&f=x%7Cy#top").toString shouldBe
+      "https://api.example.com/x?tags=a%2Cb,c&ids=1%202&f=x%7Cy#top"
+    }
+
+    it("sends the path exactly as it was built, keeping percent-encoded delimiters inside values") {
+      BaklavaSttp.resolveUri(Uri.unsafeParse("https://api.example.com"), "/p/a%2Cb,c/;ids=x%3By;ids=z%20w").toString shouldBe
+      "https://api.example.com/p/a%2Cb,c/;ids=x%3By;ids=z%20w"
+    }
+
+    it("escapes characters a path cannot carry and keeps a trailing slash") {
+      BaklavaSttp.resolveUri(Uri.unsafeParse("https://api.example.com/api"), "/my path/é/").toString shouldBe
+      "https://api.example.com/api/my%20path/%C3%A9/"
+    }
+
     it("tolerates a trailing slash on the base URI") {
       BaklavaSttp.resolveUri(Uri.unsafeParse("https://api.example.com/"), "/x").toString shouldBe
       "https://api.example.com/x"

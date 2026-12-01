@@ -104,31 +104,22 @@ private[postman] object BaklavaPostmanCollection {
       }
       .toSeq
 
-    val rawBase   = "{{baseUrl}}"
-    val rawPath   = postmanPath.mkString("/")
-    val queryJson = call.request.queryParametersSeq.sortBy(_.name).map { q =>
+    val rawBase      = "{{baseUrl}}"
+    val rawPath      = postmanPath.mkString("/")
+    val queryEntries = call.request.queryParametersSeq.sortBy(_.name).flatMap(q => queryEntriesOf(q).map(q -> _))
+    val queryJson    = queryEntries.map { case (q, (value, _)) =>
       Json.obj(
         "key"         -> Json.fromString(q.name),
-        "value"       -> q.example.map(Json.fromString).getOrElse(Json.fromString("")),
+        "value"       -> Json.fromString(value),
         "description" -> q.description.map(Json.fromString).getOrElse(Json.Null)
       )
     }
-    val rawQuery =
-      if (queryJson.isEmpty) ""
-      else
-        "?" + call.request.queryParametersSeq
-          .sortBy(_.name)
-          .map { q =>
-            val k = URLEncoder.encode(q.name, StandardCharsets.UTF_8.name())
-            val v = URLEncoder.encode(q.example.getOrElse(""), StandardCharsets.UTF_8.name())
-            s"$k=$v"
-          }
-          .mkString("&")
+    val rawQuery = if (queryJson.isEmpty) "" else "?" + queryEntries.map { case (_, (_, pair)) => pair }.mkString("&")
 
     val variables = call.request.pathParametersSeq.map { p =>
       Json.obj(
         "key"         -> Json.fromString(p.name),
-        "value"       -> p.example.map(Json.fromString).getOrElse(Json.fromString("")),
+        "value"       -> Json.fromString(pathValue(p)),
         "description" -> p.description.map(Json.fromString).getOrElse(Json.Null)
       )
     }
@@ -141,6 +132,25 @@ private[postman] object BaklavaPostmanCollection {
       "variable" -> (if (variables.isEmpty) Json.Null else Json.arr(variables: _*))
     )
   }
+
+  private def queryEntriesOf(q: BaklavaQueryParamSerializable): Seq[(String, String)] = {
+    val key                  = URLEncoder.encode(q.name, StandardCharsets.UTF_8.name())
+    def plain(value: String) = value -> s"$key=${URLEncoder.encode(value, StandardCharsets.UTF_8.name())}"
+    val collection           = q.schema.`type` == SchemaType.ArrayType
+    if (q.exampleValues.nonEmpty)
+      q.collectionStyle.wireDelimiter match {
+        case None            => q.exampleValues.map(plain)
+        case Some(delimiter) =>
+          val value = q.exampleValues.map(CollectionStyle.encode).mkString(delimiter)
+          Seq(value -> s"$key=$value")
+      }
+    else if (collection) q.example.filter(_.nonEmpty).toSeq.map(plain)
+    else Seq(plain(q.example.getOrElse("")))
+  }
+
+  private def pathValue(p: BaklavaPathParamSerializable): String =
+    if (p.exampleValues.nonEmpty) p.style.serialize(p.name, p.exampleValues)
+    else p.example.fold("")(value => p.style.prefix(p.name) + value)
 
   /** Request headers: declared ones with their captured example values. Skip `Authorization`/`Content-Type` — Postman derives those from
     * `auth` and `body.options.raw.language` respectively, and leaving them in `header[]` produces duplicates on the wire.

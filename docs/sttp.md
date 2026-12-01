@@ -66,6 +66,8 @@ used in `respondsWith[T]`.
 
 - `baseUri` may include a path prefix (e.g. `https://api.example.com/api/v3`) but must not
   carry a query string or fragment — `resolveUri` rejects those with an `IllegalArgumentException`.
+- The path and the query string are sent exactly as Baklava built them, so the delimiters of a
+  [collection parameter](query-collections.md) reach the remote API unchanged.
 - `strictHeaderCheckDefault` is `false` — remote services always send headers your test
   does not declare. Opt back in per request with `strictHeaderCheck = true`.
 - `defaultBackend` is sttp's `DefaultSyncBackend()`; override the `lazy val` to configure

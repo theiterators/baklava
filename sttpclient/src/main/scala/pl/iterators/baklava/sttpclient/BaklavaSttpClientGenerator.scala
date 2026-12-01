@@ -190,13 +190,9 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
       if (secondList.isEmpty) s"(\n      $firstGroup\n  )"
       else s"(\n      $firstGroup\n  )(\n      ${secondList.mkString(",\n      ")}\n  )"
 
-    val pathExpr      = renderPathExpression(req.symbolicPath, pathParams.map(_.name))
-    val queryAddLines = queryParams.map { p =>
-      val name = p.name
-      val id   = scalaSafeIdent(name)
-      if (p.schema.required) s"""        .addParam("$name", $id.toString)"""
-      else s"""        .addParam("$name", $id.map(_.toString))"""
-    } ++ securityQueryLines(req.securitySchemes)
+    val pathExpr                     = renderPathExpression(req.symbolicPath, pathParams)
+    val (delimitedParams, addParams) = queryParams.partition(isDelimited)
+    val queryAddLines                = addParams.map(renderQueryAddLine) ++ securityQueryLines(req.securitySchemes)
 
     val headerLines = securityHeaderLines(req.securitySchemes) ++
       declaredHs.map { h =>
@@ -206,7 +202,13 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
         else s"""      .header("$name", $id.map(_.toString))"""
       }
 
-    val uriChain = s"$pathExpr${queryAddLines.mkString("\n")}"
+    val baseChain = s"$pathExpr${queryAddLines.mkString("\n")}"
+    val uriChain  =
+      if (delimitedParams.isEmpty) baseChain
+      else
+        s"""Seq[Option[Uri.QuerySegment]](
+           |          ${delimitedParams.map(renderDelimitedQuerySegment).mkString(",\n          ")}
+           |        ).flatten.foldLeft($baseChain)(_.addQuerySegment(_))""".stripMargin
     val verbCall = renderVerbCall(method, uriChain)
     val bodyCall = bodySchema match {
       case None    => ""
@@ -302,14 +304,64 @@ private[sttpclient] class BaklavaSttpClientGenerator(basePackage: String, calls:
     else s""".method(sttp.model.Method("$upper"), $uriChain)"""
   }
 
-  private def renderPathExpression(symbolicPath: String, pathParamNames: Seq[String]): String = {
+  private def renderPathExpression(symbolicPath: String, pathParams: Seq[BaklavaPathParamSerializable]): String = {
     val ParamSeg = """^\{(.+)\}$""".r
+    val byName   = pathParams.map(p => p.name -> p).toMap
     val segments = symbolicPath.stripPrefix("/").split("/").filter(_.nonEmpty).toSeq
     val parts    = segments.map {
-      case ParamSeg(name) if pathParamNames.contains(name) => "s\"$" + scalaSafeIdent(name) + "\""
-      case lit                                             => "\"" + lit + "\""
+      case ParamSeg(name) if byName.get(name).exists(isCollection) => Right(renderEncodedPathSegment(byName(name)))
+      case ParamSeg(name) if byName.contains(name)                 => Left(renderPathSegment(byName(name)))
+      case lit                                                     => Left("\"" + lit + "\"")
     }
-    s"""baseUri.addPath(${parts.mkString(", ")})"""
+    val calls = parts.foldLeft(Vector.empty[Either[Vector[String], String]]) {
+      case (acc :+ Left(group), Left(part)) => acc :+ Left(group :+ part)
+      case (acc, Left(part))                => acc :+ Left(Vector(part))
+      case (acc, Right(segment))            => acc :+ Right(segment)
+    }
+    if (calls.isEmpty) "baseUri.addPath()"
+    else
+      "baseUri" + calls.map {
+        case Left(group)    => s".addPath(${group.mkString(", ")})"
+        case Right(segment) => s".addPathSegment(Uri.Segment($segment, identity[String]))"
+      }.mkString
+  }
+
+  private def isCollection(p: BaklavaPathParamSerializable): Boolean = p.schema.`type` == SchemaType.ArrayType
+
+  private def renderPathSegment(p: BaklavaPathParamSerializable): String =
+    "s\"" + p.style.prefix(p.name) + "$" + scalaSafeIdent(p.name) + "\""
+
+  private val encodeValue = """value => java.net.URLEncoder.encode(value.toString, "UTF-8").replace("+", "%20")"""
+
+  private def renderEncodedPathSegment(p: BaklavaPathParamSerializable): String = {
+    val name = PathStyle.encode(p.name)
+    s"""${scalaSafeIdent(p.name)}.map($encodeValue).mkString("${p.style.prefix(name)}", "${p.style.separator(name)}", "")"""
+  }
+
+  private def isDelimited(p: BaklavaQueryParamSerializable): Boolean =
+    p.schema.`type` == SchemaType.ArrayType && p.collectionStyle.wireDelimiter.isDefined
+
+  private def renderDelimitedQuerySegment(p: BaklavaQueryParamSerializable): String = {
+    val id                              = scalaSafeIdent(p.name)
+    val key                             = CollectionStyle.encode(p.name)
+    val delimiter                       = p.collectionStyle.wireDelimiter.getOrElse("")
+    def segment(values: String): String =
+      s"""Uri.QuerySegment.KeyValue("$key", $values.map($encodeValue).mkString("$delimiter"), identity[String], identity[String])"""
+    if (p.schema.required) s"Option.when($id.nonEmpty)(${segment(id)})"
+    else s"$id.filter(_.nonEmpty).map(values => ${segment("values")})"
+  }
+
+  private def renderQueryAddLine(p: BaklavaQueryParamSerializable): String = {
+    val name     = p.name
+    val id       = scalaSafeIdent(name)
+    val required = p.schema.required
+    if (p.schema.`type` != SchemaType.ArrayType)
+      if (required) s"""        .addParam("$name", $id.toString)"""
+      else s"""        .addParam("$name", $id.map(_.toString))"""
+    else {
+      val values = if (required) id else s"$id.toSeq.flatten"
+      s"""        .addParams($values.map(value => "$name" -> value.toString): _*)"""
+    }
   }
 
   private def securityCredentialParams(schemes: Seq[BaklavaSecuritySchemaSerializable]): Seq[String] =

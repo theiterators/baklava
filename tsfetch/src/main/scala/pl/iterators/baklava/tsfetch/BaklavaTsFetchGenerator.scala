@@ -244,7 +244,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
       if (paramFields.isEmpty) "client: BaklavaClient"
       else s"client: BaklavaClient, params${if (paramsArgOptional) "?" else ""}: $paramsType"
 
-    val urlExpr = renderUrlExpression(req, pathParams.map(_.name), queryParams.map(_.name))
+    val urlExpr = renderUrlExpression(req, pathParams, queryParams)
 
     val bodyContentType = uniformBodyContentType(endpointCalls)
     val hasBody         = bodySchema.exists(!isEmptyBodyInstance(_))
@@ -436,24 +436,45 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   private def renderUrlExpression(
       req: BaklavaRequestContextSerializable,
-      pathParamNames: Seq[String],
-      queryParamNames: Seq[String]
+      pathParams: Seq[BaklavaPathParamSerializable],
+      queryParams: Seq[BaklavaQueryParamSerializable]
   ): String = {
-    val filled = pathParamNames.foldLeft(req.symbolicPath) { (acc, name) =>
-      acc.replace(s"{$name}", s"$${encodeURIComponent(String(${tsAccessor("params", name, optional = false)}))}")
+    val filled = pathParams.foldLeft(req.symbolicPath) { (acc, p) =>
+      acc.replace(s"{${p.name}}", renderPathSegment(p))
     }
-    val urlLine    = s"""  const url = new URL(`$${client.baseUrl}$filled`);"""
-    val queryLines = queryParamNames.map { name =>
-      s"""  if (${tsAccessor("params", name, optional = true)} !== undefined) url.searchParams.set("$name", String(${tsAccessor(
-          "params",
-          name,
-          optional = false
-        )}));"""
-    }
-    val apiKeyQueryLines = req.securitySchemes.flatMap(_.security.apiKeyInQuery.toSeq).map { k =>
+    val urlLine                      = s"""  const url = new URL(`$${client.baseUrl}$filled`);"""
+    val (delimitedParams, setParams) = queryParams.partition(isDelimited)
+    val queryLines                   = setParams.map(renderQueryLine)
+    val apiKeyQueryLines             = req.securitySchemes.flatMap(_.security.apiKeyInQuery.toSeq).map { k =>
       s"""  if (client.apiKeys?.["${k.name}"]) url.searchParams.set("${k.name}", client.apiKeys["${k.name}"]);"""
     }
-    (urlLine +: (queryLines ++ apiKeyQueryLines)).mkString("\n")
+    (urlLine +: (queryLines ++ apiKeyQueryLines ++ delimitedParams.map(renderDelimitedQueryLine))).mkString("\n")
+  }
+
+  private def isDelimited(p: BaklavaQueryParamSerializable): Boolean =
+    p.schema.`type` == SchemaType.ArrayType && p.collectionStyle.wireDelimiter.isDefined
+
+  private def renderPathSegment(p: BaklavaPathParamSerializable): String = {
+    val value  = tsAccessor("params", p.name, optional = false)
+    val prefix = p.style.prefix(p.name)
+    if (p.schema.`type` == SchemaType.ArrayType)
+      s"""$prefix$${$value.map((value) => encodeURIComponent(String(value))).join("${p.style.separator(p.name)}")}"""
+    else s"$prefix$${encodeURIComponent(String($value))}"
+  }
+
+  private def renderQueryLine(p: BaklavaQueryParamSerializable): String = {
+    val defined = s"${tsAccessor("params", p.name, optional = true)} !== undefined"
+    val value   = tsAccessor("params", p.name, optional = false)
+    if (p.schema.`type` != SchemaType.ArrayType) s"""  if ($defined) url.searchParams.set("${p.name}", String($value));"""
+    else s"""  if ($defined) for (const value of $value) url.searchParams.append("${p.name}", String(value));"""
+  }
+
+  private def renderDelimitedQueryLine(p: BaklavaQueryParamSerializable): String = {
+    val defined   = s"${tsAccessor("params", p.name, optional = true)} !== undefined"
+    val value     = tsAccessor("params", p.name, optional = false)
+    val key       = CollectionStyle.encode(p.name)
+    val delimiter = p.collectionStyle.wireDelimiter.getOrElse("")
+    s"""  if ($defined && $value.length > 0) url.search = (url.search ? `$${url.search}&` : "") + "$key=" + $value.map((value) => encodeURIComponent(String(value))).join("$delimiter");"""
   }
 
   /** If every captured call on this endpoint declared the same non-empty request content-type, return it. */
