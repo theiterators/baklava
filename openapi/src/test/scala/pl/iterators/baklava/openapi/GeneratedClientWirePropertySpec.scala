@@ -10,18 +10,15 @@ import pl.iterators.baklava.*
 import pl.iterators.baklava.sttpclient.BaklavaDslFormatterSttpClient
 import pl.iterators.baklava.tsfetch.BaklavaDslFormatterTsFetch
 
-import java.io.File
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.sys.process.*
 
-class GeneratedClientWirePropertySpec extends AnyFunSpec with Matchers {
+object GeneratedClientWirePropertySpec {
   import WireFixtures.*
 
   private val casesPerEndpoint = 300
-  private val sttpClient4V     = "4.0.25"
-  private val circeV           = "0.14.15"
 
   private sealed trait Endpoint {
     def fn: String
@@ -50,9 +47,17 @@ class GeneratedClientWirePropertySpec extends AnyFunSpec with Matchers {
       UriOracle.pathValues(UriOracle.rawPath(url).stripPrefix(s"/p/${WireFixtures.styleName(style)}/"), "ids", style, collection = true)
   }
 
-  private val endpoints: Seq[Endpoint] = CollectionStyle.values.map(QueryEndpoint(_)) ++ PathStyle.values.map(PathEndpoint(_))
-
   private final case class Case(endpoint: Endpoint, values: Seq[String])
+}
+
+class GeneratedClientWirePropertySpec extends AnyFunSpec with Matchers {
+  import GeneratedClientWirePropertySpec.*
+  import WireFixtures.*
+
+  private val sttpClient4V = "4.0.25"
+  private val circeV       = "0.14.15"
+
+  private val endpoints: Seq[Endpoint] = CollectionStyle.values.map(QueryEndpoint(_)) ++ PathStyle.values.map(PathEndpoint(_))
 
   private val cases: Seq[Case] =
     endpoints.zipWithIndex.flatMap { case (endpoint, i) => endpoint.values(Seed(90L + i)).map(Case(endpoint, _)) }
@@ -70,9 +75,9 @@ class GeneratedClientWirePropertySpec extends AnyFunSpec with Matchers {
       .noSpaces
 
   private def run(command: Seq[String], cwd: Path): Unit = {
-    val output = new StringBuilder
-    val code   =
-      Process(command, cwd.toFile).!(ProcessLogger(line => output.append(line).append('\n'), line => output.append(line).append('\n')))
+    val output                 = new StringBuilder
+    val append: String => Unit = line => { val _ = output.append(line).append('\n') }
+    val code                   = Process(command, cwd.toFile).!(ProcessLogger(append, append))
     if (code != 0) fail(s"${command.mkString(" ")} exited with $code:\n${output.toString.takeRight(4000)}")
   }
 

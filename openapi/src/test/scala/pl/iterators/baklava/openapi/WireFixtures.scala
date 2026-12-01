@@ -175,5 +175,5 @@ object WireFixtures extends BaklavaQueryParams with BaklavaPathParams {
     CollectionStyle.values.map(style => queryCall(QueryCase(style, Seq("x", "y")), s"q${style}", s"/q/${styleName(style)}")) ++
       PathStyle.values.map(style => pathCall(PathCase(style, Seq("x", "y")), s"p${style}", s"/p/${styleName(style)}"))
 
-  def styleName(style: Any): String = style.toString.head.toLower + style.toString.tail
+  def styleName(style: Any): String = s"${style.toString.head.toLower}${style.toString.tail}"
 }
