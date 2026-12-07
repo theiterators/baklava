@@ -70,6 +70,8 @@ const config: Config = {
           editUrl: editDocsUrl,
           path: docsPath
         },
+        // The website has no blog; without this the preset publishes an empty /blog/ page.
+        blog: false,
         theme: {
           customCss: './src/css/custom.css',
         },
