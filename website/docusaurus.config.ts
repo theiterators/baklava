@@ -24,15 +24,29 @@ const config: Config = {
   },
 
   // Set the production url of your site here
-  url: 'https://theiterators.github.io',
+  url: 'https://www.iteratorshq.com',
   // Set the /<baseUrl>/ pathname under which your site is served
   // For GitHub pages deployment, it is often '/<projectName>/'
-  baseUrl: '/baklava/',
+  baseUrl: '/open-source/baklava/',
+  // GitHub Pages serves every page with a trailing slash, so canonical tags and the sitemap use it too.
+  trailingSlash: true,
 
   // GitHub pages deployment config.
   // If you aren't using GitHub pages, you don't need these.
   organizationName: 'theiterators', // Usually your GitHub org/user name.
   projectName: 'baklava', // Usually your repo name.
+
+  // The site is built for www.iteratorshq.com/open-source/baklava/ and hosted on GitHub Pages, which
+  // iteratorshq.com reads from. A visitor who opens the github.io address directly is sent to
+  // the same page on iteratorshq.com.
+  headTags: [
+    {
+      tagName: 'script',
+      attributes: {},
+      innerHTML:
+        "if (location.hostname.endsWith('github.io')) { location.replace('https://www.iteratorshq.com/open-source' + location.pathname + location.search + location.hash); }",
+    },
+  ],
 
   onBrokenLinks: 'throw',
   onBrokenMarkdownLinks: 'warn',
@@ -80,6 +94,11 @@ const config: Config = {
           label: 'Docs',
         },
         {
+          href: 'https://www.iteratorshq.com/open-source/',
+          label: 'Iterators open source',
+          position: 'right',
+        },
+        {
           href: 'https://github.com/theiterators/baklava',
           label: 'GitHub',
           position: 'right',
@@ -121,6 +140,14 @@ const config: Config = {
             {
               label: 'Maven Central',
               href: 'https://central.sonatype.com/namespace/pl.iterators',
+            },
+            {
+              label: 'Iterators open source',
+              href: 'https://www.iteratorshq.com/open-source/',
+            },
+            {
+              label: 'Work with Iterators',
+              href: 'https://www.iteratorshq.com/contact/',
             },
           ],
         },
