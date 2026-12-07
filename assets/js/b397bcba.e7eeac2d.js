@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkbaklava=self.webpackChunkbaklava||[]).push([["105"],{896(a){a.exports=JSON.parse('{"metadata":{"permalink":"/open-source/baklava/blog","page":1,"postsPerPage":10,"totalPages":1,"totalCount":0,"blogDescription":"Blog","blogTitle":"Blog"}}')}}]);
