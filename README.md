@@ -129,7 +129,7 @@ Prefer to see it working first? A single [scala-cli](https://scala-cli.virtuslab
 scala-cli test github-api-docs.test.scala
 ```
 
-Grab the script from [Standalone Scripts with scala-cli](https://theiterators.github.io/baklava/docs/scala-cli).
+Grab the script from [Standalone Scripts with scala-cli](https://www.iteratorshq.com/open-source/baklava/docs/scala-cli/).
 
 ## Output Formats
 
@@ -151,17 +151,17 @@ All formatters are auto-discovered from the classpath. Just add the dependency a
 
 ## Documentation
 
-Full documentation is available at [theiterators.github.io/baklava](https://theiterators.github.io/baklava/).
+Full documentation is available at [iteratorshq.com/open-source/baklava](https://www.iteratorshq.com/open-source/baklava/).
 
-- [Installation](https://theiterators.github.io/baklava/docs/installation)
-- [Pekko HTTP Integration](https://theiterators.github.io/baklava/docs/pekko-http)
-- [http4s Integration](https://theiterators.github.io/baklava/docs/http4s)
-- [Remote APIs (sttp)](https://theiterators.github.io/baklava/docs/sttp)
-- [DSL Reference](https://theiterators.github.io/baklava/docs/dsl-reference)
-- [Examples](https://theiterators.github.io/baklava/docs/examples)
-- [Standalone Scripts (scala-cli)](https://theiterators.github.io/baklava/docs/scala-cli)
-- [Output Formats](https://theiterators.github.io/baklava/docs/output-formats)
-- [Configuration](https://theiterators.github.io/baklava/docs/configuration)
+- [Installation](https://www.iteratorshq.com/open-source/baklava/docs/installation/)
+- [Pekko HTTP Integration](https://www.iteratorshq.com/open-source/baklava/docs/pekko-http/)
+- [http4s Integration](https://www.iteratorshq.com/open-source/baklava/docs/http4s/)
+- [Remote APIs (sttp)](https://www.iteratorshq.com/open-source/baklava/docs/sttp/)
+- [DSL Reference](https://www.iteratorshq.com/open-source/baklava/docs/dsl-reference/)
+- [Examples](https://www.iteratorshq.com/open-source/baklava/docs/examples/)
+- [Standalone Scripts (scala-cli)](https://www.iteratorshq.com/open-source/baklava/docs/scala-cli/)
+- [Output Formats](https://www.iteratorshq.com/open-source/baklava/docs/output-formats/)
+- [Configuration](https://www.iteratorshq.com/open-source/baklava/docs/configuration/)
 
 ## License
 
