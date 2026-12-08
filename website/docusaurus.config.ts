@@ -81,7 +81,7 @@ const config: Config = {
 
   themeConfig: {
     // Replace with your project's social card
-    image: 'https://raw.githubusercontent.com/theiterators/baklava/master/logo.png',
+    image: 'img/social-card.png',
     navbar: {
       title: 'Baklava',
       logo: {
