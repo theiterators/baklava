@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Introduction to Baklava
+description: Baklava generates OpenAPI, HTML docs, Postman collections and typed TypeScript or Scala clients from your HTTP tests.
 ---
 ## Baklava
 ##### Turn your HTTP tests into OpenAPI, HTML docs, Postman collections, and typed TypeScript or Scala clients, for APIs you serve or consume.
