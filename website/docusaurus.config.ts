@@ -82,6 +82,15 @@ const config: Config = {
   themeConfig: {
     // Replace with your project's social card
     image: 'img/social-card.png',
+    metadata: [
+      {property: 'og:type', content: 'website'},
+      {property: 'og:site_name', content: 'Baklava'},
+      {property: 'og:image:width', content: '1280'},
+      {property: 'og:image:height', content: '640'},
+      {property: 'og:image:alt', content: 'Baklava by Iterators. Your HTTP tests write the API docs and the typed clients.'},
+      {name: 'twitter:image:alt', content: 'Baklava by Iterators. Your HTTP tests write the API docs and the typed clients.'},
+      {name: 'twitter:site', content: '@iteratorshq'},
+    ],
     navbar: {
       title: 'Baklava',
       logo: {
