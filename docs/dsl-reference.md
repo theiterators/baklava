@@ -692,10 +692,16 @@ Baklava uses a [`Schema[T]`](https://github.com/theiterators/baklava/blob/v2.4.0
 - Primitive types (`String`, `Int`, `Long`, `Double`, `Boolean`, `UUID`, `BigDecimal`, etc.)
 - Collections (`Seq`, `List`, `Vector`, `Set`, `Array`, `Map`)
 - `Option` types
+- `Either[A, B]` (see [Either](#either))
 - `Array[Byte]` (mapped to binary format in OpenAPI)
-- Case classes and case objects (derived as objects, on both Scala 2.13 and Scala 3)
+- Case classes and case objects (derived as objects, on both Scala 2.13 and Scala 3), including recursive ones
+- Value classes (documented as the value they wrap)
 
-Sealed traits and enums are not derived: how they go over the wire depends on your codecs, so define their `Schema` yourself. With [kebs](https://github.com/theiterators/kebs), mix `KebsBaklavaEnumsSchema` from `kebs-baklava` into your specs; it covers every type with a kebs `EnumLike` instance in scope (on Scala 3, plain enums get one from `KebsEnum` in `kebs-enum`). By hand, a string enum looks like this:
+Sealed traits and enums are not derived automatically, because their JSON depends on your codecs:
+
+- For a sealed trait or enum whose subtypes carry data, use [`Schema.derivedSum`](#sum-types).
+- For a string enum, use [kebs](https://github.com/theiterators/kebs). Mix `KebsBaklavaEnumsSchema` from `kebs-baklava` into your specs. It covers every type with a kebs `EnumLike` instance in scope. On Scala 3, plain enums get one from `KebsEnum` in `kebs-enum`.
+- Or write the schema by hand. A string enum looks like this:
 
 ```scala
 implicit val colorSchema: Schema[Color] = new Schema[Color] {
@@ -713,6 +719,8 @@ implicit val colorSchema: Schema[Color] = new Schema[Color] {
 ```
 
 Each schema has a `SchemaType` which maps to OpenAPI types: `StringType`, `IntegerType`, `NumberType`, `BooleanType`, `ArrayType`, `ObjectType`, `NullType`.
+
+A schema also has a `typeName`. Generators use it to tell apart two types with the same class name, such as `v1.Node` and `v2.Node`. Derived schemas set it to the full type name, for example `com.example.Tree[scala.Int]`. A hand-written schema uses its `className`. Override `typeName` if another type in your API has the same class name.
 
 ### Deriving Schemas
 
@@ -734,6 +742,75 @@ On Scala 3 the same can live on the type itself:
 
 ```scala
 final case class User(name: String, address: Address) derives Schema
+```
+
+### Sum Types
+
+`Schema.derivedSum` documents a sealed trait or Scala 3 enum as a choice between its subtypes. The subtypes must be case classes or case objects. Pass the encoding your codecs use, so the schema matches the JSON they write:
+
+```scala
+sealed trait Payment
+object Payment {
+  final case class Card(last4: String)    extends Payment
+  final case class Transfer(iban: String) extends Payment
+  case object Cash                        extends Payment
+
+  implicit val schema: Schema[Payment] = Schema.derivedSum[Payment](SumEncoding.Discriminator("type"))
+}
+```
+
+| Encoding | JSON for `Card("1234")` | Typical codec |
+|---|---|---|
+| `SumEncoding.Discriminator("type")` | `{"type": "Card", "last4": "1234"}` | jsoniter-scala's default, circe-generic-extras / circe `Configuration.withDiscriminator` |
+| `SumEncoding.WrapperObject` | `{"Card": {"last4": "1234"}}` | circe-generic's default |
+| `SumEncoding.Untagged` | `{"last4": "1234"}` | a hand-written encoder that writes each subtype with its own encoder |
+
+- Subtypes are listed alphabetically.
+- The *tag* is the value in the JSON that says which subtype it holds: the discriminator value, or the wrapper key. It is the class name, passed through `transformConstructorName` (see [Naming Strategies](#naming-strategies)).
+- Define the instance in the companion object, as above. Derived case classes that contain the type then find it.
+- A case object has no properties, so `Cash` is documented as `{"type": "Cash"}`. If your codecs write the subtypes of an all-case-object sealed trait as plain strings, it is a string enum. Use kebs or a hand-written enum schema instead.
+
+### Recursive Types
+
+A case class can refer to itself, directly (`Category(children: List[Category])`) or through other types. It derives like any other case class. Where the type refers to itself, generators refer to it by name:
+
+- OpenAPI: a `$ref` into `components/schemas`
+- Zod formats: `z.lazy(...)`
+- TypeScript and Scala clients: the type's own name
+
+Recursion through a sum type works the same way:
+
+```scala
+sealed trait Expr
+final case class Lit(value: Int)              extends Expr
+final case class Add(left: Expr, right: Expr) extends Expr
+
+implicit val exprSchema: Schema[Expr] = Schema.derivedSum[Expr](SumEncoding.Discriminator("op"))
+```
+
+### Value Classes
+
+A case class that extends `AnyVal` is documented as the value it wraps: `case class UserId(value: Long) extends AnyVal` is an `integer` with format `int64`. A default such as `owner: UserId = UserId(5)` is documented as `5`. This matches codecs that write it unwrapped, such as circe's `deriveUnwrapped*` and jsoniter-scala's default. Earlier versions documented value classes as objects (`{"value": 5}`).
+
+If your codecs write a value class as an object, as circe's `deriveCodec` does, derive its schema with `Schema.derivedAsObject`. Put it in the companion object, so derived case classes that contain the type find it:
+
+```scala
+final case class OrderId(value: Long) extends AnyVal
+object OrderId {
+  implicit val schema: Schema[OrderId] = Schema.derivedAsObject[OrderId]
+}
+```
+
+A top-level lookup, such as `respondsWith[OrderId]`, finds the companion instance too. The exception is when you import a derivation object's automatic instance (`import MySchemas._`): it takes precedence there, so pass `OrderId.schema` explicitly.
+
+A value class that contains itself, such as `case class Path(next: Option[Path]) extends AnyVal`, cannot be documented as the value it wraps. Derivation reports it as an error. Use `Schema.derivedAsObject` for it, or write its schema yourself.
+
+### Either
+
+`Either[A, B]` is documented as one of its two sides, with no tag. This matches an encoder such as `_.fold(_.asJson, _.asJson)`. If your codecs wrap each side in an object, as circe's `Encoder.encodeEither("Left", "Right")` does, use `Schema.eitherWrappedSchema`:
+
+```scala
+implicit val resultSchema: Schema[Either[Problem, Done]] = Schema.eitherWrappedSchema[Problem, Done]("Left", "Right")
 ```
 
 ### Custom Schemas
@@ -766,6 +843,17 @@ implicit val userSchema: Schema[User] = MySchemas.derived
 ```
 
 The transform applies to the whole derived schema tree — nested case classes, collection items and map values included. Class names (used for `x-class` and schema references) are not transformed.
+
+`transformConstructorName` renames the tags of [sum types](#sum-types) derived through that object. Use it when your codecs rename subtypes, for example with circe's `Configuration.withSnakeCaseConstructorNames`:
+
+```scala
+object MySchemas extends SchemaDerivation with SchemaDefaults {
+  override def transformMemberName(name: String): String      = SchemaNameTransform.snakeCase(name)
+  override def transformConstructorName(name: String): String = SchemaNameTransform.snakeCase(name)
+}
+
+implicit val paymentSchema: Schema[Payment] = MySchemas.derivedSum[Payment](SumEncoding.Discriminator("type"))
+```
 
 `SchemaNameTransform` ships with `snakeCase`, `screamingSnakeCase` and `kebabCase`, but any `String => String` works as a transform — the hook is a plain method, so custom conventions (acronym tables, legacy field maps) need no extra machinery.
 

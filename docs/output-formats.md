@@ -59,6 +59,13 @@ Each endpoint page contains an HTML table with:
 - Response body examples per status code
 - Response body schema per status code
 
+Sum types:
+
+- With a discriminator: a `oneOf`. Each alternative is the subtype with the tag added as a required property, fixed with `const`.
+- Without one (wrapper-object and untagged encodings, `Either`): an `anyOf`, because the alternatives can overlap. An untagged case object is `{}`, which matches any object, and `Either[String, String]` matches both sides. A `oneOf` would reject such values.
+
+Recursive types go under `definitions` and are referenced with `$ref`. If two recursive types share a class name, the second gets a number (`Node2`).
+
 This is the simplest format to get started — no configuration, no external tools needed.
 
 ## OpenAPI Format
@@ -75,9 +82,20 @@ Generates a single OpenAPI 3.0.1 YAML specification file containing:
   - Request body with media type, schema, and multiple examples from different test cases
   - Responses grouped by status code, each with schema, examples, and response headers
 - **Security schemes** auto-detected from your test cases (bearer, basic, API key, OAuth2, OpenID Connect, mutual TLS)
-- **Components** section with all referenced security scheme definitions
+- **Components** section with all referenced security scheme definitions, plus the schemas that must be referenced by name (see below)
 
 When multiple test cases cover the same endpoint with different inputs/outputs, they appear as separate examples in the OpenAPI spec.
+
+Schemas are written inline where they are used, with two exceptions that go to `components/schemas`:
+
+- **Subtypes of a discriminated sum type** ([`SumEncoding.Discriminator`](dsl-reference.md#sum-types)). Each subtype gets the tag as a required property that allows one value. The sum itself is a `oneOf` of `$ref`s to them, with a `discriminator` whose `mapping` points each tag to its subtype.
+- **Recursive types.** Every use of the type, including inside itself, is a `$ref`. An optional use is written as `allOf: [$ref]` with `nullable: true`, because OpenAPI 3.0 ignores anything next to a `$ref`.
+
+Other sum types (wrapper-object and untagged encodings, `Either`) stay inline as an `anyOf`. Their alternatives can overlap, and a `oneOf` would reject a value that matches more than one.
+
+A subtype that refers to itself, such as `Link(next: Option[Link])`, appears twice: `Link` without the tag, for the references to itself, and `Link2`, an `allOf` of `Link` and the tag, as the alternative.
+
+Components are named after the class. When two types share a class name, such as `v1.Node` and `v2.Node`, or `Tree[Int]` and `Tree[String]`, the second gets a number (`Node2`). This applies to discriminated subtypes too (`Card2`).
 
 ### Configuration
 
@@ -141,8 +159,13 @@ Baklava schemas are converted to Zod validators:
 | Case class | `z.object({ field: schema, ... })` |
 | `Map[K, V]` | `z.record(z.string(), innerSchema)` |
 | `Option[T]` | `schema.nullish()` |
+| Sum type, discriminator encoding | `z.discriminatedUnion("type", [cardSchema.extend({"type": z.literal("Card")}), ...])` |
+| Sum type, wrapper-object or untagged encoding, `Either[A, B]` | `z.union([...])` |
+| Recursive reference | `z.lazy(() => categorySchema)` |
 
 When multiple test cases produce different schemas for the same endpoint input/output, they are combined into `z.union([...])`.
+
+`z.infer` cannot type a schema that refers to itself. A recursive type therefore gets a TypeScript type written out in full, and its schema is annotated with it (`export const categorySchema: z.ZodType<Category> = ...`). Other types in the same cycle keep inferred types.
 
 Object keys that aren't valid JavaScript identifiers (e.g. kebab-case query/header parameters like `seller-id` or `X-Forwarded-For`) are emitted quoted so the generated source compiles.
 
@@ -517,6 +540,8 @@ Endpoints with a request body emit `.contentType(...)` honoring the content-type
 | Named case class | Case class (emitted in the owning tag's `dtos.scala` or `common/dtos.scala`) |
 | `Map[K, V]` | `Map[String, V]` |
 | `Option[T]` | Field becomes `Option[T] = None` |
+| Sum type, `Either[A, B]` | `io.circe.Json` |
+| Recursive case class | Case class whose companion holds a `deriveCodec` instance, as do the companions of the case classes it reaches (circe's `generic.auto` cannot derive recursive types on Scala 3) |
 
 ### Configuration
 
@@ -606,6 +631,9 @@ Endpoint files import types from the appropriate location (`./types`, the shared
 | Case class with properties | Named `interface` (re-exported per-module as `Users.ClassName` / shared as `Common.ClassName`) |
 | `Map[K, V]` | `Record<string, V>` |
 | `Option[T]` | Field becomes optional (`field?: T`) |
+| Sum type, discriminator encoding | Union of tagged subtypes, e.g. `({ type: "Card" } & Card) \| ({ type: "Cash" } & Record<string, unknown>)` |
+| Sum type, other encodings, `Either[A, B]` | Union of the alternatives |
+| Recursive reference | The interface's own name |
 
 ### Configuration
 

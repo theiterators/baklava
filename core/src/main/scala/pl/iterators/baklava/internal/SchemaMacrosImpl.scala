@@ -11,32 +11,45 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
 
   import SchemaMacrosImpl.*
 
-  def deriveSchema[A: Type](self: Expr[SchemaDerivation], automatic: Boolean): Expr[Schema[A]] = {
-    val program: MIO[Expr[Schema[A]]] =
-      if (automatic && NestedLookup.active) MIO.fail(Declined)
-      else
-        MIO.scoped { runSafe =>
-          val ctx = new Ctx(self, ValDefsCache.mlocal)
-          val top = runSafe(deriveStructurally[A](ctx)).getOrElse(runSafe(MIO.fail(NotDerivable(Type.plainPrint[A]))))
-          runSafe(ctx.cache.get).toValDefs.use(_ => top)
-        }
+  def deriveSchema[A: Type](self: Expr[SchemaDerivation], automatic: Boolean): Expr[Schema[A]] =
+    if (automatic && NestedLookup.active) run[A](MIO.fail(Declined))
+    else derivedWith[A](self)(deriveStructurally[A](_).map(_.toRight(NotDerivable(Type.plainPrint[A]))))
 
-    // not runToExprOrFail: a nested type's instance (e.g. Wrapper[Dto]) can expand this macro again while this run is
-    // still going, and runToExprOrFail must not be re-entered
+  def deriveObjectSchema[A: Type](self: Expr[SchemaDerivation]): Expr[Schema[A]] =
+    derivedWith[A](self)(deriveProductOrObject[A](_).map(_.toRight(NotDerivable(Type.plainPrint[A]))))
+
+  def deriveSumSchema[A: Type](self: Expr[SchemaDerivation], encoding: Expr[SumEncoding]): Expr[Schema[A]] =
+    derivedWith[A](self)(deriveSum[A](_, encoding).map(_.toRight(NotASum(Type.plainPrint[A]))))
+
+  private def derivedWith[A: Type](self: Expr[SchemaDerivation])(derive: Ctx => MIO[Either[Throwable, Expr[Schema[A]]]]): Expr[Schema[A]] =
+    run[A](MIO.scoped { runSafe =>
+      val ctx = new Ctx(self, ValDefsCache.mlocal)
+      val top = runSafe(derive(ctx)).fold(error => runSafe(MIO.fail(error)), identity)
+      runSafe(ctx.cache.get).toValDefs.use(_ => top)
+    })
+
+  // not runToExprOrFail: a nested type's instance (e.g. Wrapper[Dto]) can expand this macro again while this run is
+  // still going, and runToExprOrFail must not be re-entered
+  private def run[A: Type](program: MIO[Expr[Schema[A]]]): Expr[Schema[A]] =
     program.unsafe.runSync._2 match {
       case Right(expr)  => expr
       case Left(errors) => Environment.reportErrorAndAbort(errors.toVector.map(describe(Type.plainPrint[A], _)).mkString("\n"))
     }
-  }
 
   private def describe(typeName: String, error: Throwable): String = error match {
     case Declined              => s"Schema[$typeName] is derived by the enclosing derivation"
     case NotDerivable(missing) =>
-      s"cannot derive Schema[$missing]: only case classes and case objects are derived, and no Schema[$missing] is in scope"
+      s"cannot derive Schema[$missing]: only case classes, case objects and value classes are derived, and no Schema[$missing] is in scope"
+    case SelfContainingValueClass(valueClass) =>
+      s"cannot derive Schema[$valueClass]: it is a value class that contains itself, so it cannot be documented as the value it wraps; use Schema.derivedAsObject[$valueClass] or define a Schema[$valueClass]"
+    case NotASum(sum) =>
+      s"cannot derive Schema[$sum] with derivedSum: only sealed traits and enums whose subtypes are case classes or case objects are supported"
     case other => s"cannot derive Schema[$typeName]: $other"
   }
 
-  final private class Ctx(val self: Expr[SchemaDerivation], val cache: MLocal[ValDefsCache])
+  final private class Ctx(val self: Expr[SchemaDerivation], val cache: MLocal[ValDefsCache]) {
+    val unwrapping: scala.collection.mutable.Set[String] = scala.collection.mutable.Set.empty
+  }
 
   private def deriveNested[A: Type](ctx: Ctx): MIO[Expr[Schema[A]]] = {
     implicit val SchemaA: Type[Schema[A]] = Types.Schema[A]
@@ -66,33 +79,116 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
   private def existingInstance[A](implicit SchemaA: Type[Schema[A]]): Option[Expr[Schema[A]]] =
     NestedLookup.during(Expr.summonImplicit[Schema[A]].toOption)
 
-  private def deriveStructurally[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] = {
+  private def cached[A: Type](ctx: Ctx)(body: => MIO[Expr[Schema[A]]]): MIO[Option[Expr[Schema[A]]]] = {
     implicit val SchemaA: Type[Schema[A]] = Types.Schema[A]
-    val className                         = Expr(Type.shortName[A])
+    val key                               = cacheKey[A]
+    val builder                           = ValDefBuilder.ofLazy[Schema[A]]("schema")
+    for {
+      _     <- ctx.cache.forwardDeclare(key, builder)
+      outer <- MIO.pure(()).map { _ =>
+        val saved = ctx.unwrapping.toSet
+        ctx.unwrapping.clear()
+        saved
+      }
+      b <- body
+      _ <- MIO.pure(()).map { _ =>
+        ctx.unwrapping.clear()
+        ctx.unwrapping ++= outer
+      }
+      _   <- ctx.cache.buildCachedWith(key, builder)(_ => b)
+      ref <- ctx.cache.get0Ary[Schema[A]](key)
+    } yield ref
+  }
 
-    def cached(body: => MIO[Expr[Schema[A]]]): MIO[Option[Expr[Schema[A]]]] = {
-      val key     = cacheKey[A]
-      val builder = ValDefBuilder.ofLazy[Schema[A]]("schema")
-      for {
-        _   <- ctx.cache.forwardDeclare(key, builder)
-        b   <- body
-        _   <- ctx.cache.buildCachedWith(key, builder)(_ => b)
-        ref <- ctx.cache.get0Ary[Schema[A]](key)
-      } yield ref
+  private def deriveSum[A: Type](ctx: Ctx, encoding: Expr[SumEncoding]): MIO[Option[Expr[Schema[A]]]] =
+    Type.exhaustiveChildren[A] match {
+      case None           => MIO.pure(None)
+      case Some(children) =>
+        val sorted = children.toList.map(_._2).sortBy(child => Type.shortName(using child.Underlying))
+        cached[A](ctx) {
+          sorted
+            .foldLeft(MIO.pure(List.empty[Expr[SchemaDerivation.Subtype]])) { (acc, child) =>
+              import child.Underlying as C
+              acc.flatMap(subtypes => deriveNested[C](ctx).map(schema => subtypeExpr[C](schema) :: subtypes))
+            }
+            .map(subtypes => sumExpr[A](ctx.self, Expr(Type.shortName[A]), Expr(Type.plainPrint[A]), encoding, subtypes.reverse))
+        }
     }
 
+  private def subtypeExpr[C: Type](schema: Expr[Schema[C]]): Expr[SchemaDerivation.Subtype] =
+    Expr.quote {
+      new _root_.pl.iterators.baklava.SchemaDerivation.Subtype(Expr.splice(Expr(Type.shortName[C])), Expr.splice(schema))
+    }
+
+  private def sumExpr[A: Type](
+      self: Expr[SchemaDerivation],
+      className: Expr[String],
+      typeName: Expr[String],
+      encoding: Expr[SumEncoding],
+      subtypes: List[Expr[SchemaDerivation.Subtype]]
+  ): Expr[Schema[A]] = {
+    val list = subtypes.foldRight(Expr.quote(_root_.scala.List.empty[_root_.pl.iterators.baklava.SchemaDerivation.Subtype])) {
+      (subtype, acc) => Expr.quote(Expr.splice(subtype) :: Expr.splice(acc))
+    }
+    Expr.quote(Expr.splice(self).deriveSum[A](Expr.splice(className), Expr.splice(typeName), Expr.splice(encoding), Expr.splice(list)))
+  }
+
+  private def deriveStructurally[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] =
+    deriveValueClass[A](ctx).flatMap {
+      case Some(unwrapped) => MIO.pure(Some(unwrapped))
+      case None            => deriveProductOrObject[A](ctx)
+    }
+
+  private def deriveValueClass[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] =
+    valueClassParam[A] match {
+      case Some(param) =>
+        import param.tpe.Underlying as F
+        val key = cacheKey[A]
+        MIO.pure(()).flatMap { _ =>
+          if (ctx.unwrapping.contains(key)) MIO.fail(SelfContainingValueClass(Type.plainPrint[A]))
+          else {
+            ctx.unwrapping += key
+            deriveNested[F](ctx).map { inner =>
+              ctx.unwrapping -= key
+              Some(unwrappedExpr[A, F](inner))
+            }
+          }
+        }
+      case None => MIO.pure(None)
+    }
+
+  private def valueClassParam[A: Type]: Option[Parameter] =
+    if (!(Type[A] <:< Types.AnyVal) || Type.isPrimitive[A]) None
+    else
+      CaseClass.parse[A].toOption.map(_.primaryConstructor.parameters.flatMap(_.values).filterNot(_.isImplicit)).collect {
+        case List(param) => param
+      }
+
+  private def unwrapsValueClass[A: Type]: Boolean =
+    Types.Option.unapply(Type[A]) match {
+      case Some(inner) if Type[A] =:= Types.Option[inner.Underlying](using inner.Underlying) =>
+        unwrapsValueClass(using inner.Underlying)
+      case _ => valueClassParam[A].isDefined && existingInstance[A](Types.Schema[A]).isEmpty
+    }
+
+  private def unwrappedExpr[A: Type, F: Type](inner: Expr[Schema[F]]): Expr[Schema[A]] =
+    Expr.quote(Expr.splice(inner).asInstanceOf[_root_.pl.iterators.baklava.Schema[A]])
+
+  private def deriveProductOrObject[A: Type](ctx: Ctx): MIO[Option[Expr[Schema[A]]]] = {
+    val className = Expr(Type.shortName[A])
+    val typeName  = Expr(Type.plainPrint[A])
     CaseClass.parse[A].toOption match {
       case Some(caseClass) =>
-        cached {
+        cached[A](ctx) {
           val params = caseClass.primaryConstructor.parameters.flatMap(_.values).filterNot(_.isImplicit)
           params
             .foldLeft(MIO.pure(List.empty[Expr[SchemaDerivation.Field]])) { (acc, param) =>
               acc.flatMap(fields => deriveField[A](ctx, param).map(_ :: fields))
             }
-            .map(fields => productExpr[A](ctx.self, className, fields.reverse))
+            .map(fields => productExpr[A](ctx.self, className, typeName, fields.reverse))
         }
       case None if Type.isCaseObject[A] || Type.isCaseVal[A] =>
-        cached(MIO.pure(productExpr[A](ctx.self, className, Nil)))
+        cached[A](ctx)(MIO.pure(productExpr[A](ctx.self, className, typeName, Nil)))
       case None => MIO.pure(None)
     }
   }
@@ -104,11 +200,13 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
       val defaultValue =
         if (param.hasDefault) platformDefaultValue[A](param.index).orElse(hearthDefaultValue(param)) else None
       val default: Expr[Option[Any]] = defaultValue match {
+        case Some(value) if unwrapsValueClass[F] =>
+          Expr.quote(_root_.scala.Some(_root_.pl.iterators.baklava.SchemaDerivation.valueClassDefault(Expr.splice(value))))
         case Some(value) => Expr.quote(_root_.scala.Some(Expr.splice(value)))
         case None        => Expr.quote(_root_.scala.None)
       }
       Expr.quote {
-        new _root_.pl.iterators.baklava.SchemaDerivation.Field(
+        _root_.pl.iterators.baklava.SchemaDerivation.Field.deferred(
           Expr.splice(Expr(param.name)),
           Expr.splice(schema),
           Expr.splice(default)
@@ -171,6 +269,19 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
             Expr.quote(_root_.pl.iterators.baklava.Schema.arraySchema[T](Expr.splice(s)))
         }))
         .orElse {
+          Types.Either.unapply(Type[A]).collect {
+            case (left, right) if Type[A] =:= Types.Either[left.Underlying, right.Underlying](using left.Underlying, right.Underlying) =>
+              import left.Underlying as L
+              import right.Underlying as R
+              for {
+                l <- deriveNested[L](ctx)
+                r <- deriveNested[R](ctx)
+              } yield Expr
+                .quote(_root_.pl.iterators.baklava.Schema.eitherSchema[L, R](Expr.splice(l), Expr.splice(r)))
+                .asInstanceOf[Expr[Schema[A]]]
+          }
+        }
+        .orElse {
           Types.Map.unapply(Type[A]).collect {
             case (key, value) if Type[A] =:= Types.Map[key.Underlying, value.Underlying](using key.Underlying, value.Underlying) =>
               import key.Underlying as K
@@ -198,18 +309,21 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
   private def productExpr[A: Type](
       self: Expr[SchemaDerivation],
       className: Expr[String],
+      typeName: Expr[String],
       fields: List[Expr[SchemaDerivation.Field]]
   ): Expr[Schema[A]] = {
     val list = fields.foldRight(Expr.quote(_root_.scala.List.empty[_root_.pl.iterators.baklava.SchemaDerivation.Field])) { (field, acc) =>
       Expr.quote(Expr.splice(field) :: Expr.splice(acc))
     }
-    Expr.quote(Expr.splice(self).deriveProduct[A](Expr.splice(className), Expr.splice(list)))
+    Expr.quote(Expr.splice(self).deriveProduct[A](Expr.splice(className), Expr.splice(typeName), Expr.splice(list)))
   }
 
   private def cacheKey[A: Type]: String = s"schema:${Type.plainPrint[A]}"
 
   private object Types {
     val Any: Type[Any]                                  = Type.of[Any]
+    val AnyVal: Type[AnyVal]                            = Type.of[AnyVal]
+    val Either: Type.Ctor2[scala.util.Either]           = Type.Ctor2.of[scala.util.Either]
     val Schema: Type.Ctor1[pl.iterators.baklava.Schema] = Type.Ctor1.of[pl.iterators.baklava.Schema]
     val Option: Type.Ctor1[scala.Option]                = Type.Ctor1.of[scala.Option]
     val List: Type.Ctor1[scala.List]                    = Type.Ctor1.of[scala.List]
@@ -250,6 +364,8 @@ private[baklava] object SchemaMacrosImpl {
     }
   }
 
-  case object Declined                            extends Exception with scala.util.control.NoStackTrace
-  final case class NotDerivable(typeName: String) extends Exception with scala.util.control.NoStackTrace
+  case object Declined                                        extends Exception with scala.util.control.NoStackTrace
+  final case class NotDerivable(typeName: String)             extends Exception with scala.util.control.NoStackTrace
+  final case class NotASum(typeName: String)                  extends Exception with scala.util.control.NoStackTrace
+  final case class SelfContainingValueClass(typeName: String) extends Exception with scala.util.control.NoStackTrace
 }

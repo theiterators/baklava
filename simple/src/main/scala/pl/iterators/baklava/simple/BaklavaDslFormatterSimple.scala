@@ -1,6 +1,6 @@
 package pl.iterators.baklava.simple
 
-import io.circe.{Encoder, Json, Printer}
+import io.circe.{Encoder, Json, JsonObject, Printer}
 import io.circe.parser.*
 import io.circe.syntax.EncoderOps
 
@@ -404,16 +404,91 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
       .getOrElse(if (str.length > maxRawFallbackChars) str.take(maxRawFallbackChars) + "\n... [truncated]" else str)
 
   private def baklavaSchemaToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): String = {
-    val jsonSchema = toJsonSchemaV7(baklavaSchema, true)
+    val jsonSchema = toJsonSchemaV7(baklavaSchema)
     val printer    = Printer.spaces2
     printer.print(jsonSchema)
   }
 
-  private def toJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable, root: Boolean = false): Json = {
+  private def toJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable): Json = {
+    val defs = definitionNodes(baklavaSchema, refTargets(baklavaSchema)).distinctBy(_.key).sortBy(d => (d.className, d.key))
+    implicit val definitionNames: DefinitionNames = DefinitionNames(defs)
+    val definitions                               =
+      if (defs.isEmpty) Nil
+      else
+        List(
+          "definitions" -> Json.obj(
+            defs.map(d => definitionNames.of(d.key) -> nodeToJsonSchemaV7(d.copy(required = true, nullable = false))): _*
+          )
+        )
+    val node = nodeToJsonSchemaV7(baklavaSchema).asObject.map(_.toList).getOrElse(Nil)
+    Json.fromFields(("$schema" -> Json.fromString("http://json-schema.org/draft-07/schema#")) :: node ++ definitions)
+  }
+
+  private def refTargets(schema: BaklavaSchemaSerializable): Set[String] =
+    (schema.ref.toSeq ++ children(schema).flatMap(refTargets)).toSet
+
+  private def children(schema: BaklavaSchemaSerializable): Seq[BaklavaSchemaSerializable] =
+    schema.properties.values.toSeq ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf
+
+  private def definitionNodes(schema: BaklavaSchemaSerializable, targets: Set[String]): Seq[BaklavaSchemaSerializable] = {
+    val self = if (schema.ref.isEmpty && targets.contains(schema.key)) Seq(schema) else Seq.empty
+    self ++ children(schema).flatMap(definitionNodes(_, targets))
+  }
+
+  private def nodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable)(implicit definitionNames: DefinitionNames): Json =
+    baklavaSchema.ref match {
+      case Some(target) =>
+        Json
+          .obj(
+            "$ref"        -> Json.fromString(s"#/definitions/${definitionNames.of(target)}"),
+            "description" -> baklavaSchema.description.asJson
+          )
+          .deepDropNullValues
+      case None if baklavaSchema.oneOf.nonEmpty =>
+        val (keyword, alternatives) = baklavaSchema.discriminator match {
+          case Some(d) =>
+            "oneOf" -> baklavaSchema.oneOf.zip(d.values).map { case (alternative, tag) => taggedNode(alternative, d.propertyName, tag) }
+          case None => "anyOf" -> baklavaSchema.oneOf.map(nodeToJsonSchemaV7)
+        }
+        Json
+          .obj(
+            "title"       -> (if (baklavaSchema.className.nonEmpty) Json.fromString(baklavaSchema.className) else Json.Null),
+            "description" -> baklavaSchema.description.asJson,
+            keyword       -> Json.arr(alternatives: _*)
+          )
+          .deepDropNullValues
+      case None => plainNodeToJsonSchemaV7(baklavaSchema)
+    }
+
+  private def taggedNode(alternative: BaklavaSchemaSerializable, propertyName: String, tag: String)(implicit
+      definitionNames: DefinitionNames
+  ): Json = {
+    val tagProperty = Json.obj("const" -> Json.fromString(tag))
+    if (alternative.ref.isEmpty && alternative.oneOf.isEmpty && alternative.`type` == SchemaType.ObjectType)
+      plainNodeToJsonSchemaV7(alternative).mapObject { node =>
+        val properties = node("properties").flatMap(_.asObject).getOrElse(JsonObject.empty).add(propertyName, tagProperty)
+        val required   = Json.fromString(propertyName) +: node("required").flatMap(_.asArray).getOrElse(Vector.empty)
+        node.add("properties", Json.fromJsonObject(properties)).add("required", Json.fromValues(required))
+      }
+    else
+      Json.obj(
+        "allOf" -> Json.arr(
+          nodeToJsonSchemaV7(alternative),
+          Json.obj(
+            "type"       -> Json.fromString("object"),
+            "properties" -> Json.obj(propertyName -> tagProperty),
+            "required"   -> Json.arr(Json.fromString(propertyName))
+          )
+        )
+      )
+  }
+
+  private def plainNodeToJsonSchemaV7(baklavaSchema: BaklavaSchemaSerializable)(implicit definitionNames: DefinitionNames): Json = {
     Json
       .obj(
-        "$schema"     -> (if (root) Json.fromString("http://json-schema.org/draft-07/schema#") else Json.Null),
-        "title"       -> (if (baklavaSchema.`type` == SchemaType.ObjectType) Json.fromString(baklavaSchema.className) else Json.Null),
+        "title" -> (if (baklavaSchema.`type` == SchemaType.ObjectType && baklavaSchema.className.nonEmpty)
+                      Json.fromString(baklavaSchema.className)
+                    else Json.Null),
         "type"        -> baklavaSchema.`type`.asJson,
         "format"      -> baklavaSchema.format.asJson,
         "description" -> baklavaSchema.description.asJson,
@@ -421,7 +496,7 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
         "default"    -> baklavaSchema.default.getOrElse(Json.Null),
         "enum"       -> baklavaSchema.`enum`.map(_.toList.asJson).getOrElse(Json.Null),
         "properties" -> (if (baklavaSchema.`type` == SchemaType.ObjectType)
-                           baklavaSchema.properties.view.mapValues(j => toJsonSchemaV7(j)).toMap.asJson
+                           baklavaSchema.properties.view.mapValues(j => nodeToJsonSchemaV7(j)).toMap.asJson
                          else Json.Null),
         "required" -> (if (baklavaSchema.`type` == SchemaType.ObjectType)
                          Json.arr(
@@ -437,10 +512,10 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
           if (baklavaSchema.`type` != SchemaType.ObjectType) Json.Null
           else
             baklavaSchema.additionalPropertiesSchema
-              .map(j => toJsonSchemaV7(j))
+              .map(j => nodeToJsonSchemaV7(j))
               .getOrElse(Json.fromBoolean(baklavaSchema.additionalProperties))
         ),
-        "items" -> baklavaSchema.items.map(j => toJsonSchemaV7(j)).getOrElse(Json.Null)
+        "items" -> baklavaSchema.items.map(j => nodeToJsonSchemaV7(j)).getOrElse(Json.Null)
       )
       .deepDropNullValues
   }
@@ -455,4 +530,17 @@ class BaklavaDslFormatterSimple extends BaklavaDslFormatter {
     case SchemaType.ObjectType  => "object"
   }
 
+}
+
+final private class DefinitionNames(byKey: Map[String, String]) {
+  def of(key: String): String = byKey.getOrElse(key, key)
+}
+
+private object DefinitionNames {
+  def apply(definitions: Seq[BaklavaSchemaSerializable]): DefinitionNames =
+    new DefinitionNames(definitions.foldLeft(Map.empty[String, String]) { (names, definition) =>
+      val taken = names.values.toSet
+      val name = Iterator.from(1).map(i => if (i == 1) definition.className else s"${definition.className}$i").find(!taken.contains(_)).get
+      names + (definition.key -> name)
+    })
 }

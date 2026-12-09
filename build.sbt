@@ -19,7 +19,7 @@ ThisBuild / publishTo          := {
   if (isSnapshot.value) Some("central-snapshots" at centralSnapshots)
   else localStaging.value
 }
-ThisBuild / tlMimaPreviousVersions     := Set.empty
+ThisBuild / tlMimaPreviousVersions     := Set("2.4.0")
 ThisBuild / githubWorkflowJavaVersions := Seq(JavaSpec.temurin("17"))
 
 // The gold files are checked byte-for-byte by ComprehensiveGoldSpec, but byte-identical output
@@ -243,7 +243,10 @@ lazy val openapi = project
       "com.github.pjfanning" %% "pekko-http-circe"               % pekkoHttpJsonV  % "test",
       "org.http4s"           %% "http4s-ember-client"            % http4sV         % "test",
       "org.http4s"           %% "http4s-circe"                   % http4sV         % "test",
-      "com.dimafeng"         %% "testcontainers-scala-scalatest" % testcontainersV % "test"
+      "com.dimafeng"         %% "testcontainers-scala-scalatest" % testcontainersV % "test",
+      "io.circe"             %% "circe-generic"                  % circeV          % "test",
+      "org.scalatestplus"    %% "scalacheck-1-18"                % "3.2.19.0"      % "test",
+      "com.networknt"         % "json-schema-validator"          % "1.5.9"         % "test"
     )
   )
 
