@@ -16,6 +16,10 @@ object SchemaDerivationFixtures {
   final case class Leaf(id: UUID, label: String)
   final case class WithDefaults(name: String, count: Int = 3, tags: List[String] = List("a", "b"))
   final case class Page[T](items: List[T], total: Long = 0L)
+  trait Dtos {
+    case class Mixed(count: Int = 5)
+  }
+  object AllDtos extends Dtos
   case object Marker
   final case class Holder(marker: Marker.type, id: UUID)
 
@@ -48,6 +52,9 @@ class SchemaDerivationSpec extends AnyFunSpec with Matchers {
 
   private val baseLeafSchema: Schema[Leaf] = implicitly[Schema[Leaf]]
 
+  // declared in the suite itself, as DTOs of a single suite often are
+  case class Member(name: String, count: Int = 4)
+
   // order-independent structural rendering so derivation backends can be compared exactly
   private def render(s: Schema[?]): String = {
     val props = s.properties.toList.sortBy(_._1).map { case (k, v) => s"$k=${render(v)}" }.mkString("{", ",", "}")
@@ -79,6 +86,11 @@ class SchemaDerivationSpec extends AnyFunSpec with Matchers {
       s.properties("name").default shouldBe None
       s.properties("count").default shouldBe Some(3)
       s.properties("tags").default shouldBe Some(List("a", "b"))
+    }
+
+    it("attach the defaults of case classes declared in a class or inherited from a trait") {
+      implicitly[Schema[Member]].properties("count").default shouldBe Some(4)
+      implicitly[Schema[AllDtos.Mixed]].properties("count").default shouldBe Some(5)
     }
 
     it("use the unparameterised short name for generic case classes and keep their defaults") {
@@ -134,6 +146,16 @@ class SchemaDerivationSpec extends AnyFunSpec with Matchers {
   describe("Schema.derived") {
     it("derives the same schema as the automatic instance") {
       render(Schema.derived[AuditEntry]) shouldBe render(implicitly[Schema[AuditEntry]])
+    }
+  }
+
+  // zinc casts every system property to String when it compiles for Scala 2.12, which sbt 1 does on every reload
+  describe("the nested lookup guard") {
+    it("leaves only strings in the system properties") {
+      import internal.SchemaMacrosImpl.NestedLookup
+      NestedLookup.during(NestedLookup.active) shouldBe true
+      NestedLookup.active shouldBe false
+      System.getProperties.values.toArray.filterNot(_.isInstanceOf[String]) shouldBe empty
     }
   }
 

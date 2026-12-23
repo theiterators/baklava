@@ -110,7 +110,7 @@ val scalatestV     = "3.2.19"
 val munitV         = "1.2.4"
 val http4sV        = "0.23.33"
 val reflectionsV   = "0.10.2"
-val hearthV        = "0.4.3"
+val hearthV        = "0.4.7"
 
 val enumeratumV     = "1.9.6"
 val pekkoHttpJsonV  = "3.9.0"
