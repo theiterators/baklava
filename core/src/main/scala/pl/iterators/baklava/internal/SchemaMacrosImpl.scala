@@ -101,8 +101,7 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
     import param.tpe.Underlying as F
     implicit val AnyT: Type[Any] = Types.Any
     deriveNested[F](ctx).map { schema =>
-      val defaultValue =
-        if (param.hasDefault) platformDefaultValue[A](param.index).orElse(hearthDefaultValue(param)) else None
+      val defaultValue               = if (param.hasDefault) hearthDefaultValue(param) else None
       val default: Expr[Option[Any]] = defaultValue match {
         case Some(value) => Expr.quote(_root_.scala.Some(Expr.splice(value)))
         case None        => Expr.quote(_root_.scala.None)
@@ -116,9 +115,6 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
       }
     }
   }
-
-  // overridden on Scala 2, where Hearth's default getter does not typecheck inside implicit search
-  protected def platformDefaultValue[A: Type](index: Int): Option[Expr[Any]] = None
 
   private def hearthDefaultValue(param: Parameter)(implicit AnyT: Type[Any]): Option[Expr[Any]] =
     param.defaultValue.flatMap { method =>
@@ -223,22 +219,11 @@ private[baklava] trait SchemaMacrosImpl { this: MacroCommons =>
 
 private[baklava] object SchemaMacrosImpl {
 
-  // Set while a derivation looks up an existing instance; the automatic instance declines meanwhile. Kept in a JVM-wide
-  // slot because Scala 2 loads macro implementations in a fresh classloader per expansion.
+  // Set while a derivation looks up an existing instance; the automatic instance declines meanwhile. Nested expansions see
+  // it because a compiler run loads macro implementations once. The Scala 3.8+ REPL loads them per expansion, so there a
+  // type used in several places is derived more than once.
   object NestedLookup {
-    private val flag: ThreadLocal[java.lang.Boolean] = {
-      val props = System.getProperties
-      props.synchronized {
-        props.get(SlotKey) match {
-          case existing: ThreadLocal[?] => existing.asInstanceOf[ThreadLocal[java.lang.Boolean]]
-          case _                        =>
-            val created = new ThreadLocal[java.lang.Boolean]
-            props.put(SlotKey, created)
-            created
-        }
-      }
-    }
-    final private val SlotKey = "pl.iterators.baklava.internal.SchemaMacros.nestedLookup"
+    private val flag = new ThreadLocal[java.lang.Boolean]
 
     def active: Boolean = java.lang.Boolean.TRUE == flag.get()
 
