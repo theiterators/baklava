@@ -244,6 +244,55 @@ class BaklavaDslFormatterOrpcSpec extends AnyFunSpec with Matchers {
       )
       entry should include("      'nope': {\n        status: 404\n      }")
     }
+
+    // The generated client takes the defined mark back from an error whose code the operation doesn't declare. It compares
+    // the code its decoder reads, the top-level field of the parsed body, with the codes declared here, so both have to
+    // read a body the same way.
+    it("reads the code from the top level when a nested field of the same name comes first") {
+      val entry = endpoint(
+        "POST",
+        "/v1/things",
+        call("/v1/things", method = "POST", status = 201),
+        call(
+          "/v1/things",
+          method = "POST",
+          status = 422,
+          responseBodyString = """{"errors":[{"type":"required","field":"name"}],"type":"validation-failed"}"""
+        )
+      )
+      entry should include("      'validation-failed': {")
+      (entry should not).include("'required'")
+    }
+
+    it("declares the code as the client parses it, with JSON escapes resolved") {
+      val entry = endpoint(
+        "GET",
+        "/v1/things",
+        call("/v1/things"),
+        call("/v1/things", status = 402, responseBodyString = """{"type":"https:\/\/api.example.com\/problems\/out-of-credit"}""")
+      )
+      entry should include("      'https://api.example.com/problems/out-of-credit': {")
+    }
+
+    it("declares no error when the discriminator is only in a nested object") {
+      val entry = endpoint(
+        "GET",
+        "/v1/things",
+        call("/v1/things"),
+        call("/v1/things", status = 404, responseBodyString = """{"error":{"type":"nope"}}""")
+      )
+      (entry should not).include(".errors(")
+    }
+
+    it("declares no error when the top-level discriminator is not a string") {
+      val entry = endpoint(
+        "GET",
+        "/v1/things",
+        call("/v1/things"),
+        call("/v1/things", status = 404, responseBodyString = """{"type":404,"cause":{"type":"nope"}}""")
+      )
+      (entry should not).include(".errors(")
+    }
   }
 
   describe("literal discriminators in declared error data") {

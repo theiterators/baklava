@@ -265,7 +265,12 @@ Backends documented by baklava don't speak oRPC's own error envelope, but most s
 
 The discriminator field defaults to `type` and is configurable via the `orpc-error-code-field` config key. Inside each declared error's `data` schema the discriminator property is narrowed to `z.enum(["<the code>"])`, so payloads are self-discriminating; when the error body shape is hoisted, the narrowing happens at the use site (`errorSchema.extend({type: z.enum(["<the code>"])})`) so one shared schema serves every declared code. Error responses whose body carries no extractable discriminator (bodyless 429s, non-JSON payloads) are left undeclared and surface through oRPC's defaults.
 
-The generated `src/client.ts` completes the loop: its `createContractsClient(url)` wires an `OpenAPILink` with a [`customErrorResponseBodyDecoder`](https://orpc.dev/docs/openapi/advanced/customizing-error-response) that lifts error bodies into `ORPCError`s whose `code` is the same discriminator value (and `defined: true`) — so [`isDefinedError`](https://orpc.dev/docs/client/error-handling) narrows errors to the declared union, giving statically typed, exhaustively checkable error handling end to end, out of the box.
+The generated `src/client.ts` completes the loop. Its `createContractsClient(url)` wires an `OpenAPILink` with a [`customErrorResponseBodyDecoder`](https://v1.orpc.dev/docs/openapi/advanced/customizing-error-response) that lifts error bodies into `ORPCError`s whose `code` is the same discriminator value, and an interceptor that checks each error against the contract of the operation that was called. Such an error is *defined* when that operation declares its code — so [`isDefinedError`](https://v1.orpc.dev/docs/client/error-handling) narrows errors to the declared union, giving statically typed, exhaustively checkable error handling end to end, out of the box.
+
+An error the operation doesn't declare is not defined, even when its body carries a code: an unexpected 500, or a 401 from an authentication layer that every route shares. It keeps its `code`, `status` and `data`, and `isDefinedError` returns `false` for it. Two details of the check:
+
+- The status is not compared. A code captured with several statuses is declared once, with the lowest of them, and is defined for all of them.
+- The body is not validated. As with a successful response, `data` is the body as the server sent it, and the declared schema only gives it its type.
 
 ### Security
 
@@ -304,23 +309,25 @@ baklavaGenerateConfigs := Map(
 
 ```typescript
 import { createContractsClient } from "@company/backend-orpc-contracts/client";
-import { isDefinedError } from "@orpc/client";
+import { isDefinedError, safe } from "@orpc/client";
 
 const client = createContractsClient("https://api.example.com");
 
 // Full type safety; types are wire-true (dates are ISO strings)
 const user = await client.users.byUserId.get({ params: { userId } });
 
-try {
-  await client.users.byUserId.get({ params: { userId: missing } });
-} catch (error) {
-  if (isDefinedError(error)) {
-    // narrowed to the declared union; error.data is the typed error body
-  }
+// `safe` returns the error instead of throwing it, which keeps its type; a `catch` clause only sees `unknown`
+const [error, found] = await safe(client.users.byUserId.get({ params: { userId: missing } }));
+if (isDefinedError(error)) {
+  // narrowed to the errors the operation declares; error.code and error.data are typed
+} else if (error) {
+  // anything else: a code the operation doesn't declare, a network failure, ...
+} else {
+  // found is the user
 }
 ```
 
-For TanStack Query, wrap the client with `createTanstackQueryUtils` from `@orpc/tanstack-query`. To customize the link (auth-aware fetch, headers), pass `{ fetch, headers }` to `createContractsClient`, or build your own `OpenAPILink` — the generated `client.ts` shows the error-decoder recipe.
+For TanStack Query, wrap the client with `createTanstackQueryUtils` from `@orpc/tanstack-query`. To customize the link (auth-aware fetch, headers), pass `{ fetch, headers }` to `createContractsClient`, or build your own `OpenAPILink` — the generated `client.ts` shows the error decoder and the interceptor to copy.
 
 ## Postman Collection Format
 

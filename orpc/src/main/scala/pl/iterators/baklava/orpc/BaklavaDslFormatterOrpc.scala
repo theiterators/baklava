@@ -370,18 +370,13 @@ class BaklavaDslFormatterOrpc extends BaklavaDslFormatter {
     lines.mkString("\n")
   }
 
-  private val errorCodeRegexCache = scala.collection.concurrent.TrieMap.empty[String, scala.util.matching.Regex]
-
   // Extract the discriminator value (e.g. RFC 9457 `type`) from a captured error body. The
   // captured example, not the schema, carries the literal — schemas only know it's a string.
-  // Top-level string fields only; nested discriminators aren't supported.
-  private[orpc] def extractErrorCode(bodyString: String, field: String): Option[String] = {
-    val regex = errorCodeRegexCache.getOrElseUpdate(
-      field,
-      ("\"" + java.util.regex.Pattern.quote(field) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").r
-    )
-    regex.findFirstMatchIn(bodyString).map(_.group(1))
-  }
+  // Top-level string fields only; nested discriminators aren't supported. The body is parsed,
+  // so the code is the one the generated client's error decoder reads from the same response:
+  // the client compares the two to decide whether an error is a defined one.
+  private[orpc] def extractErrorCode(bodyString: String, field: String): Option[String] =
+    io.circe.parser.parse(bodyString).toOption.flatMap(_.asObject).flatMap(_(field)).flatMap(_.asString)
 
   // The discriminator property in a declared error's data schema is narrowed to the literal
   // code it was declared under, so payloads are self-discriminating (`switch` on it gets

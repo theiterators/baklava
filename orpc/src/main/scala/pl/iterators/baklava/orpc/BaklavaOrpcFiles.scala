@@ -64,11 +64,15 @@ object BaklavaOrpcFiles {
   )
 
   /** The ready-made client: an OpenAPILink whose error decoder lifts the backend's discriminated error bodies (RFC 9457 `type` by default)
-    * into defined ORPCErrors under the same codes the contracts declare via `.errors(...)` — so `isDefinedError` narrows end to end.
+    * into defined ORPCErrors under the same codes the contracts declare via `.errors(...)`. The decoder doesn't know which operation was
+    * called, so an interceptor takes the defined mark back when that operation doesn't declare the code — so `isDefinedError` narrows end
+    * to end and is false for an error the operation doesn't declare, such as an unexpected 500 that carries a code. The body is passed on
+    * as sent: the client runs no schema on it, as with successful responses.
     */
   def clientTs(errorCodeField: String): String = {
     val field = errorCodeField.replace("\\", "\\\\").replace("\"", "\\\"")
     s"""import { createORPCClient, ORPCError } from "@orpc/client";
+       |import { isContractProcedure } from "@orpc/contract";
        |import type { ContractRouterClient } from "@orpc/contract";
        |import type { JsonifiedClient } from "@orpc/openapi-client";
        |import { OpenAPILink } from "@orpc/openapi-client/fetch";
@@ -81,6 +85,15 @@ object BaklavaOrpcFiles {
        |export interface CreateContractsClientOptions {
        |  fetch?: typeof globalThis.fetch;
        |  headers?: Record<string, string> | (() => Record<string, string>);
+       |}
+       |
+       |/**
+       | * Whether the operation at `path` declares an error with this code. Only the code is compared: a code captured
+       | * with several statuses is declared once, and the declared schema types the body without being run on it.
+       | */
+       |function declaresError(path: readonly string[], code: string): boolean {
+       |  const procedure = path.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], contracts);
+       |  return isContractProcedure(procedure) && Object.prototype.hasOwnProperty.call(procedure["~orpc"].errorMap, code);
        |}
        |
        |export function createContractsClient(
@@ -101,9 +114,21 @@ object BaklavaOrpcFiles {
        |        status: response.status,
        |        message: typeof title === "string" ? title : code,
        |        data: body,
-       |        defined: true,
+       |        defined: true, // for now: the interceptor below takes it back when the operation doesn't declare the code
        |      });
        |    },
+       |    interceptors: [
+       |      async ({ next, path }) => {
+       |        try {
+       |          return await next();
+       |        } catch (error) {
+       |          if (!(error instanceof ORPCError) || !error.defined || declaresError(path, error.code)) throw error;
+       |          const { code, status, message, data } = error;
+       |          const { cause } = error as { cause?: unknown }; // a `lib` below ES2022 does not declare `cause`
+       |          throw new ORPCError(code, { status, message, data, cause });
+       |        }
+       |      },
+       |    ],
        |  });
        |  return createORPCClient(link);
        |}
