@@ -244,6 +244,12 @@ jobs:
           npm install --no-save typescript@5.9 "zod@^4" "@orpc/contract@^1.14.6" "@orpc/client@^1.14.6" "@orpc/openapi-client@^1.14.6"
           npx tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler $(find src -name '*.ts' | sort)
 
+      - name: 'node: orpc gold client'
+        run: |
+          cd openapi/src/test/resources/gold/orpc
+          NODE_PATH="$PWD/node_modules" npx esbuild ../../../node/orpc-gold-client.test.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/orpc-gold-client.test.mjs"
+          node --test "$RUNNER_TEMP/orpc-gold-client.test.mjs"
+
       - name: 'tsc: tsfetch gold'
         run: |
           cd openapi/src/test/resources/gold/tsfetch

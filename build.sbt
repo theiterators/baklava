@@ -24,7 +24,8 @@ ThisBuild / githubWorkflowJavaVersions := Seq(JavaSpec.temurin("17"))
 
 // The gold files are checked byte-for-byte by ComprehensiveGoldSpec, but byte-identical output
 // can still be uncompilable TypeScript — so CI also compiles the TS-emitting formats' gold
-// output with tsc against their declared peer dependencies.
+// output with tsc against their declared peer dependencies. Compiling doesn't show what the
+// generated oRPC client does with an error response, so CI runs it against canned ones too.
 ThisBuild / githubWorkflowAddedJobs += WorkflowJob(
   id = "tsc-gold",
   name = "Compile gold TypeScript output",
@@ -39,6 +40,14 @@ ThisBuild / githubWorkflowAddedJobs += WorkflowJob(
         "cd openapi/src/test/resources/gold/orpc",
         "npm install --no-save typescript@5.9 \"zod@^4\" \"@orpc/contract@^1.14.6\" \"@orpc/client@^1.14.6\" \"@orpc/openapi-client@^1.14.6\"",
         "npx tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler $(find src -name '*.ts' | sort)"
+      )
+    ),
+    WorkflowStep.Run(
+      name = Some("node: orpc gold client"),
+      commands = List(
+        "cd openapi/src/test/resources/gold/orpc",
+        "NODE_PATH=\"$PWD/node_modules\" npx esbuild ../../../node/orpc-gold-client.test.mjs --bundle --platform=node --format=esm --outfile=\"$RUNNER_TEMP/orpc-gold-client.test.mjs\"",
+        "node --test \"$RUNNER_TEMP/orpc-gold-client.test.mjs\""
       )
     ),
     WorkflowStep.Run(
