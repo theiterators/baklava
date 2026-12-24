@@ -64,10 +64,10 @@ object BaklavaOrpcFiles {
   )
 
   /** The ready-made client: an OpenAPILink whose error decoder lifts the backend's discriminated error bodies (RFC 9457 `type` by default)
-    * into ORPCErrors under the same codes the contracts declare via `.errors(...)`. The decoder doesn't know which operation was called,
-    * so an interceptor marks an error as defined only when that operation declares its code — so `isDefinedError` narrows end to end and
-    * stays false for an error the operation doesn't declare, such as an unexpected 500 that carries a code. The body is passed on as sent:
-    * the client runs no schema on it, as with successful responses.
+    * into defined ORPCErrors under the same codes the contracts declare via `.errors(...)`. The decoder doesn't know which operation was
+    * called, so an interceptor takes the defined mark back when that operation doesn't declare the code — so `isDefinedError` narrows end
+    * to end and is false for an error the operation doesn't declare, such as an unexpected 500 that carries a code. The body is passed on
+    * as sent: the client runs no schema on it, as with successful responses.
     */
   def clientTs(errorCodeField: String): String = {
     val field = errorCodeField.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -114,6 +114,7 @@ object BaklavaOrpcFiles {
        |        status: response.status,
        |        message: typeof title === "string" ? title : code,
        |        data: body,
+       |        defined: true, // for now: the interceptor below takes it back when the operation doesn't declare the code
        |      });
        |    },
        |    interceptors: [
@@ -121,12 +122,10 @@ object BaklavaOrpcFiles {
        |        try {
        |          return await next();
        |        } catch (error) {
-       |          if (!(error instanceof ORPCError)) throw error;
-       |          const defined = declaresError(path, error.code);
-       |          if (defined === error.defined) throw error;
-       |          const { status, message, data } = error;
+       |          if (!(error instanceof ORPCError) || !error.defined || declaresError(path, error.code)) throw error;
+       |          const { code, status, message, data } = error;
        |          const { cause } = error as { cause?: unknown }; // a `lib` below ES2022 does not declare `cause`
-       |          throw new ORPCError(error.code, { status, message, data, cause, defined });
+       |          throw new ORPCError(code, { status, message, data, cause });
        |        }
        |      },
        |    ],

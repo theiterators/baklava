@@ -13,13 +13,17 @@ import { createContractsClient } from "../resources/gold/orpc/src/client";
 
 // GET /users/{userId} declares one error: `not_found` at 404, with `code` and `message` required.
 // POST /auth/login declares `unauthorized`, which GET /users/{userId} does not.
-async function errorOfGetUser(status, body) {
-  const client = createContractsClient("https://api.test", {
-    fetch: async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }),
-  });
+async function errorOfGetUserWith(fetch) {
+  const client = createContractsClient("https://api.test", { fetch });
   const [error] = await safe(client.users.byUserId.get({ params: { userId: "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b" } }));
   assert.ok(error instanceof ORPCError, `expected an ORPCError, got ${error}`);
   return error;
+}
+
+function errorOfGetUser(status, body) {
+  return errorOfGetUserWith(
+    async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }),
+  );
 }
 
 test("a declared code with a matching body is a defined error", async () => {
@@ -72,4 +76,14 @@ test("a body without the discriminator is left to oRPC's default error", async (
   const error = await errorOfGetUser(500, { message: "boom" });
   assert.equal(isDefinedError(error), false);
   assert.equal(error.code, "INTERNAL_SERVER_ERROR");
+});
+
+// oRPC names its default error after the status (NOT_FOUND for a 404), and a custom `fetch` can throw an ORPCError
+// of its own. Neither carries the declared body, so a code the operation happens to declare must not make it defined.
+test("an error that was not built from a response body is not a defined error, even with a declared code", async () => {
+  const error = await errorOfGetUserWith(async () => {
+    throw new ORPCError("not_found", { status: 404 });
+  });
+  assert.equal(error.code, "not_found");
+  assert.equal(isDefinedError(error), false);
 });

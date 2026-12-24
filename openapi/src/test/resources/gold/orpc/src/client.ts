@@ -41,6 +41,7 @@ export function createContractsClient(
         status: response.status,
         message: typeof title === "string" ? title : code,
         data: body,
+        defined: true, // for now: the interceptor below takes it back when the operation doesn't declare the code
       });
     },
     interceptors: [
@@ -48,12 +49,10 @@ export function createContractsClient(
         try {
           return await next();
         } catch (error) {
-          if (!(error instanceof ORPCError)) throw error;
-          const defined = declaresError(path, error.code);
-          if (defined === error.defined) throw error;
-          const { status, message, data } = error;
+          if (!(error instanceof ORPCError) || !error.defined || declaresError(path, error.code)) throw error;
+          const { code, status, message, data } = error;
           const { cause } = error as { cause?: unknown }; // a `lib` below ES2022 does not declare `cause`
-          throw new ORPCError(error.code, { status, message, data, cause, defined });
+          throw new ORPCError(code, { status, message, data, cause });
         }
       },
     ],
