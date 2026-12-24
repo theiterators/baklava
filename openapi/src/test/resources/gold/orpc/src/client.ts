@@ -15,26 +15,12 @@ export interface CreateContractsClientOptions {
 }
 
 /**
- * An error is defined when the called operation declares its code and the body matches the declared schema.
- * The status is not compared, so a code captured with several statuses is defined for each of them.
+ * Whether the operation at `path` declares an error with this code. Only the code is compared: a code captured
+ * with several statuses is declared once, and the declared schema types the body without being run on it.
  */
-async function checkAgainstContract(
-  path: readonly string[],
-  error: ORPCError<string, unknown>,
-): Promise<ORPCError<string, unknown>> {
+function declaresError(path: readonly string[], code: string): boolean {
   const procedure = path.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], contracts);
-  const declared =
-    isContractProcedure(procedure) && Object.prototype.hasOwnProperty.call(procedure["~orpc"].errorMap, error.code)
-      ? procedure["~orpc"].errorMap[error.code]
-      : undefined;
-  let defined = declared !== undefined;
-  let data = error.data;
-  if (declared?.data) {
-    const result = await declared.data["~standard"].validate(data);
-    if (result.issues) defined = false;
-    else data = result.value;
-  }
-  return new ORPCError(error.code, { status: error.status, message: error.message, data, cause: error.cause, defined });
+  return isContractProcedure(procedure) && Object.prototype.hasOwnProperty.call(procedure["~orpc"].errorMap, code);
 }
 
 export function createContractsClient(
@@ -62,7 +48,12 @@ export function createContractsClient(
         try {
           return await next();
         } catch (error) {
-          throw error instanceof ORPCError ? await checkAgainstContract(path, error) : error;
+          if (!(error instanceof ORPCError)) throw error;
+          const defined = declaresError(path, error.code);
+          if (defined === error.defined) throw error;
+          const { status, message, data } = error;
+          const { cause } = error as { cause?: unknown }; // a `lib` below ES2022 does not declare `cause`
+          throw new ORPCError(error.code, { status, message, data, cause, defined });
         }
       },
     ],

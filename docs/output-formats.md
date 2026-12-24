@@ -265,12 +265,12 @@ Backends documented by baklava don't speak oRPC's own error envelope, but most s
 
 The discriminator field defaults to `type` and is configurable via the `orpc-error-code-field` config key. Inside each declared error's `data` schema the discriminator property is narrowed to `z.enum(["<the code>"])`, so payloads are self-discriminating; when the error body shape is hoisted, the narrowing happens at the use site (`errorSchema.extend({type: z.enum(["<the code>"])})`) so one shared schema serves every declared code. Error responses whose body carries no extractable discriminator (bodyless 429s, non-JSON payloads) are left undeclared and surface through oRPC's defaults.
 
-The generated `src/client.ts` completes the loop. Its `createContractsClient(url)` wires an `OpenAPILink` with a [`customErrorResponseBodyDecoder`](https://v1.orpc.dev/docs/openapi/advanced/customizing-error-response) that lifts error bodies into `ORPCError`s whose `code` is the same discriminator value, and an interceptor that checks each error against the contract of the operation that was called. An error is *defined* when that operation declares its code and the body matches the declared `data` schema — so [`isDefinedError`](https://v1.orpc.dev/docs/client/error-handling) narrows errors to the declared union, giving statically typed, exhaustively checkable error handling end to end, out of the box.
+The generated `src/client.ts` completes the loop. Its `createContractsClient(url)` wires an `OpenAPILink` with a [`customErrorResponseBodyDecoder`](https://v1.orpc.dev/docs/openapi/advanced/customizing-error-response) that lifts error bodies into `ORPCError`s whose `code` is the same discriminator value, and an interceptor that checks each error against the contract of the operation that was called. An error is *defined* when that operation declares its code — so [`isDefinedError`](https://v1.orpc.dev/docs/client/error-handling) narrows errors to the declared union, giving statically typed, exhaustively checkable error handling end to end, out of the box.
 
 An error the operation doesn't declare is not defined, even when its body carries a code: an unexpected 500, or a 401 from an authentication layer that every route shares. It keeps its `code`, `status` and `data`, and `isDefinedError` returns `false` for it. Two details of the check:
 
 - The status is not compared. A code captured with several statuses is declared once, with the lowest of them, and is defined for all of them.
-- The `data` of a defined error is the body as parsed by the declared schema, so fields the schema doesn't list are dropped.
+- The body is not validated. As with a successful response, `data` is the body as the server sent it, and the declared schema only gives it its type.
 
 ### Security
 

@@ -50,16 +50,17 @@ test("a declared code is a defined error at any status", async () => {
   assert.equal(error.status, 410);
 });
 
-test("a declared code with a body that does not match its schema is not a defined error", async () => {
+// The client does not run the declared schemas, for errors as for successful responses: they can be stricter than
+// the wire (`z.uuid()`), and parsing would drop every field a schema does not list.
+test("a declared code is a defined error even when the body does not match its schema", async () => {
   const error = await errorOfGetUser(404, { code: "not_found" });
-  assert.equal(isDefinedError(error), false);
-  assert.deepEqual(error.data, { code: "not_found" });
+  assert.equal(isDefinedError(error), true);
 });
 
-test("the data of a defined error has only the fields its schema declares", async () => {
+test("the data of a defined error is the body as the server sent it", async () => {
   const error = await errorOfGetUser(404, { code: "not_found", message: "No such user", traceId: "abc" });
   assert.equal(isDefinedError(error), true);
-  assert.deepEqual(error.data, { code: "not_found", message: "No such user" });
+  assert.deepEqual(error.data, { code: "not_found", message: "No such user", traceId: "abc" });
 });
 
 test("a code that is only a property of Object.prototype is not a defined error", async () => {
