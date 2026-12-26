@@ -36,6 +36,33 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
   /** Relative prefix from inside a module folder back to `src/` (module folders can nest, e.g. `v1/auctions`). */
   private def upPrefix(moduleId: String): String = "../" * (folderById(moduleId).count(_ == '/') + 1)
 
+  private lazy val recursiveSums: Set[String] = {
+    def nodes(schema: BaklavaSchemaSerializable): Seq[BaklavaSchemaSerializable] =
+      schema +: (schema.properties.values.toSeq ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).flatMap(nodes)
+    val all        = calls.flatMap(c => c.request.bodySchema.toSeq ++ c.response.bodySchema).flatMap(nodes)
+    val refTargets = all.filter(_.ref.isDefined).map(_.className).toSet
+    all.filter(s => s.ref.isEmpty && s.oneOf.nonEmpty && s.className.nonEmpty && refTargets.contains(s.className)).map(_.className).toSet
+  }
+
+  private lazy val sumAliases: Map[String, String] = {
+    val collected                                      = scala.collection.mutable.LinkedHashMap.empty[String, String]
+    def visit(schema: BaklavaSchemaSerializable): Unit = {
+      if (isNamedSum(schema) && !collected.contains(schema.className)) collected(schema.className) = tsUnion(schema)
+      (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).foreach(visit)
+    }
+    calls.foreach(c => (c.request.bodySchema.toSeq ++ c.response.bodySchema).foreach(visit))
+    collected.toMap
+  }
+
+  private def isNamedSum(schema: BaklavaSchemaSerializable): Boolean =
+    schema.ref.isEmpty && schema.oneOf.nonEmpty && recursiveSums.contains(schema.className)
+
+  private def declaration(name: String): String =
+    sumAliases.get(name) match {
+      case Some(union) => s"export type ${tsSafeIdent(name)} = $union;"
+      case None        => s"export interface ${tsSafeIdent(name)} ${interfaceBody(name)}"
+    }
+
   /** className → rendered TS interface body. First occurrence wins; later schemas with the same `className` are ignored. */
   private val interfaceBody: Map[String, String] = collectInterfaces(calls)
 
@@ -144,7 +171,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   /** `common/types.ts` — shared types. References to other shared types within this file are resolved internally (no import). */
   private def renderSharedTypesFile(classes: Seq[String]): String =
-    classes.map(name => s"export interface ${tsSafeIdent(name)} ${interfaceBody(name)}").mkString("\n\n") + "\n"
+    classes.map(declaration).mkString("\n\n") + "\n"
 
   /** `<module>/types.ts` — module-local types. Emits imports for any shared types or types owned by a different module that these
     * interfaces reference.
@@ -172,7 +199,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
       }
 
     val header = if (importLines.isEmpty) "" else importLines.mkString("\n") + "\n\n"
-    val body   = classes.map(name => s"export interface ${tsSafeIdent(name)} ${interfaceBody(name)}").mkString("\n\n") + "\n"
+    val body   = classes.map(declaration).mkString("\n\n") + "\n"
     header + body
   }
 
@@ -324,7 +351,11 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   private def collectInterfaces(calls: Seq[BaklavaSerializableCall]): Map[String, String] = {
     val collected                                      = scala.collection.mutable.LinkedHashMap.empty[String, String]
-    def visit(schema: BaklavaSchemaSerializable): Unit = schema.`type` match {
+    def visit(schema: BaklavaSchemaSerializable): Unit = {
+      schema.oneOf.foreach(visit)
+      visitNode(schema)
+    }
+    def visitNode(schema: BaklavaSchemaSerializable): Unit = schema.`type` match {
       case SchemaType.ObjectType if isNamedInterface(schema) =>
         if (!collected.contains(schema.className)) collected(schema.className) = renderInterfaceBody(schema)
         schema.properties.values.foreach(visit)
@@ -348,7 +379,13 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   private def collectDirectRefs(calls: Seq[BaklavaSerializableCall]): Map[String, Set[String]] = {
     val byClassName = scala.collection.mutable.Map.empty[String, Set[String]].withDefaultValue(Set.empty)
-    def collectFromSchema(schema: BaklavaSchemaSerializable): Unit = schema.`type` match {
+    def collectFromSchema(schema: BaklavaSchemaSerializable): Unit = {
+      schema.oneOf.foreach(collectFromSchema)
+      collectFromNode(schema)
+    }
+    def collectFromNode(schema: BaklavaSchemaSerializable): Unit = schema.`type` match {
+      case _ if isNamedSum(schema) =>
+        byClassName.update(schema.className, byClassName(schema.className) ++ schema.oneOf.flatMap(directReferencesIn))
       case SchemaType.ObjectType if isNamedInterface(schema) =>
         val refs = (schema.properties.values ++ schema.additionalPropertiesSchema).flatMap(directReferencesIn).toSet
         byClassName.update(schema.className, byClassName(schema.className) ++ refs)
@@ -374,7 +411,11 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
     * reference to them by name); anonymous object types get inlined, so we recurse through their properties to surface any named classes
     * they transitively embed.
     */
-  private def directReferencesIn(schema: BaklavaSchemaSerializable): Set[String] = schema.`type` match {
+  private def directReferencesIn(schema: BaklavaSchemaSerializable): Set[String] =
+    if (isNamedSum(schema)) Set(schema.className)
+    else schema.ref.map(_ => schema.className).toSet ++ schema.oneOf.flatMap(directReferencesIn) ++ directReferencesInNode(schema)
+
+  private def directReferencesInNode(schema: BaklavaSchemaSerializable): Set[String] = schema.`type` match {
     case SchemaType.ObjectType if isNamedInterface(schema) => Set(schema.className)
     case SchemaType.ObjectType => (schema.properties.values ++ schema.additionalPropertiesSchema).flatMap(directReferencesIn).toSet
     case SchemaType.ArrayType  => schema.items.toSet.flatMap(directReferencesIn)
@@ -407,7 +448,14 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
 
   private def referencedClassesInCall(c: BaklavaSerializableCall): Set[String] = {
     val acc                                       = scala.collection.mutable.Set.empty[String]
-    def visit(s: BaklavaSchemaSerializable): Unit = s.`type` match {
+    def visit(s: BaklavaSchemaSerializable): Unit = {
+      s.oneOf.foreach(visit)
+      visitNode(s)
+    }
+    def visitNode(s: BaklavaSchemaSerializable): Unit = s.`type` match {
+      case _ if isNamedSum(s) =>
+        acc.add(s.className)
+        ()
       case SchemaType.ObjectType if isNamedInterface(s) =>
         if (acc.add(s.className)) {
           s.properties.values.foreach(visit)
@@ -480,6 +528,7 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
   private def isNamedInterface(schema: BaklavaSchemaSerializable): Boolean =
     schema.`type` == SchemaType.ObjectType &&
       schema.properties.nonEmpty &&
+      schema.className.nonEmpty &&
       !schema.className.contains("[") &&
       !Set("FormData", "UrlForm", "Multipart").contains(schema.className)
 
@@ -495,7 +544,26 @@ private[tsfetch] class BaklavaTsFetchGenerator(calls: Seq[BaklavaSerializableCal
   private def nullUnion(schema: BaklavaSchemaSerializable): String =
     if (schema.nullable) " | null" else ""
 
-  private def tsType(schema: BaklavaSchemaSerializable): String = schema.`type` match {
+  private def tsType(schema: BaklavaSchemaSerializable): String =
+    schema.ref match {
+      case Some(_)                       => tsSafeIdent(schema.className)
+      case None if isNamedSum(schema)    => tsSafeIdent(schema.className)
+      case None if schema.oneOf.nonEmpty => tsUnion(schema)
+      case None                          => tsNodeType(schema)
+    }
+
+  private def tsUnion(schema: BaklavaSchemaSerializable): String = {
+    val alternatives = schema.discriminator match {
+      case Some(d) =>
+        schema.oneOf.zip(d.values).map { case (alternative, tag) =>
+          s"""({ ${tsFieldKey(d.propertyName)}: "${tag.replace("\\", "\\\\").replace("\"", "\\\"")}" } & ${tsType(alternative)})"""
+        }
+      case None => schema.oneOf.map(alternative => tsType(alternative) + nullUnion(alternative))
+    }
+    alternatives.distinct.mkString(" | ")
+  }
+
+  private def tsNodeType(schema: BaklavaSchemaSerializable): String = schema.`type` match {
     case SchemaType.NullType    => "null"
     case SchemaType.BooleanType => "boolean"
     case SchemaType.IntegerType => "number"

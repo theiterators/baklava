@@ -181,6 +181,130 @@ paths:
                     details: null
       security:
       - basicAuth: []
+  /categories:
+    summary: Categories
+    description: Product categories
+    get:
+      tags:
+      - Catalog
+      summary: List categories
+      description: The category tree
+      operationId: listCategories
+      responses:
+        "200":
+          description: Top-level categories with their subcategories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+              examples:
+                Top-level categories with their subcategories:
+                  value:
+                  - id: 1
+                    name: Books
+                    children:
+                    - id: 2
+                      name: Fiction
+                      children: []
+                    - id: 3
+                      name: Science
+                      children: []
+      security: []
+  /expressions:
+    summary: Expressions
+    description: Arithmetic expressions
+    get:
+      tags:
+      - Expressions
+      summary: Get expression
+      description: A sample expression tree
+      operationId: getExpression
+      responses:
+        "200":
+          description: An expression that refers to itself through its subtypes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expr"
+              examples:
+                An expression that refers to itself through its subtypes:
+                  value:
+                    op: Add
+                    left:
+                      op: Lit
+                      value: 1
+                    right:
+                      op: Add
+                      left:
+                        op: Lit
+                        value: 2
+                      right:
+                        op: Lit
+                        value: 3
+      security: []
+  /graphs:
+    summary: Graphs
+    description: Graphs and folders
+    get:
+      tags:
+      - Graphs
+      summary: Get graph
+      description: "A graph whose nodes carry metadata, next to folders and files\
+        \ that refer to each other"
+      operationId: getGraph
+      responses:
+        "200":
+          description: The graph
+          content:
+            application/json:
+              schema:
+                required:
+                - folder
+                - root
+                type: object
+                properties:
+                  root:
+                    $ref: "#/components/schemas/GraphNode"
+                  folder:
+                    $ref: "#/components/schemas/Folder"
+                x-class: Graph
+              examples:
+                The graph:
+                  value:
+                    root:
+                      id: 1
+                      meta:
+                        label: root
+                        weight: 1
+                      children:
+                      - id: 2
+                        meta:
+                          label: leaf
+                          weight: 2
+                        children: []
+                    folder:
+                      name: docs
+                      files:
+                      - name: readme.md
+                        parent: null
+        "400":
+          description: The graph has a cycle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TreeError"
+              examples:
+                The graph has a cycle:
+                  value:
+                    code: INVALID_GRAPH
+                    message: The graph has a cycle
+                    causes:
+                    - code: CYCLE
+                      message: Node 2 points back to node 1
+                      causes: []
+      security: []
   /health:
     summary: Health
     description: Liveness probe
@@ -257,6 +381,109 @@ paths:
                     email: alice@example.com
                     name: Alice
                     role: admin
+      security:
+      - bearerAuth: []
+  /payments:
+    summary: Payments
+    description: Order payments
+    post:
+      tags:
+      - Payments
+      summary: Pay for an order
+      description: "Pay for an order with a card, a bank transfer or cash"
+      operationId: createPayment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              required:
+              - method
+              - orderId
+              type: object
+              properties:
+                orderId:
+                  type: integer
+                  format: int64
+                method:
+                  discriminator:
+                    propertyName: type
+                    mapping:
+                      BankTransfer: "#/components/schemas/BankTransfer"
+                      Card: "#/components/schemas/Card"
+                      Cash: "#/components/schemas/Cash"
+                  oneOf:
+                  - $ref: "#/components/schemas/BankTransfer"
+                  - $ref: "#/components/schemas/Card"
+                  - $ref: "#/components/schemas/Cash"
+                  x-class: PaymentMethod
+                note:
+                  type: string
+                  nullable: true
+                  default: null
+              x-class: PaymentRequest
+            examples:
+              Card payment accepted:
+                value:
+                  orderId: 1001
+                  method:
+                    type: Card
+                    last4: "4242"
+                    brand: visa
+                  note: Leave at the door
+              Cash payment recorded:
+                value:
+                  orderId: 1002
+                  method:
+                    type: Cash
+                  note: null
+      responses:
+        "201":
+          description: Card payment accepted / Cash payment recorded
+          content:
+            application/json:
+              schema:
+                required:
+                - method
+                - orderId
+                - reference
+                type: object
+                properties:
+                  orderId:
+                    type: integer
+                    format: int64
+                  method:
+                    discriminator:
+                      propertyName: type
+                      mapping:
+                        BankTransfer: "#/components/schemas/BankTransfer"
+                        Card: "#/components/schemas/Card"
+                        Cash: "#/components/schemas/Cash"
+                    oneOf:
+                    - $ref: "#/components/schemas/BankTransfer"
+                    - $ref: "#/components/schemas/Card"
+                    - $ref: "#/components/schemas/Cash"
+                    x-class: PaymentMethod
+                  reference:
+                    anyOf:
+                    - type: string
+                    - type: integer
+                      format: int64
+                x-class: PaymentReceipt
+              examples:
+                Card payment accepted:
+                  value:
+                    orderId: 1001
+                    method:
+                      type: Card
+                      last4: "4242"
+                      brand: visa
+                    reference: 98765
+                Cash payment recorded:
+                  value:
+                    orderId: 1002
+                    method:
+                      type: Cash
+                    reference: CASH-1002
       security:
       - bearerAuth: []
   /projects:
@@ -1168,6 +1395,173 @@ paths:
       security:
       - apiKey: []
 components:
+  schemas:
+    Add:
+      required:
+      - left
+      - op
+      - right
+      type: object
+      properties:
+        left:
+          $ref: "#/components/schemas/Expr"
+        right:
+          $ref: "#/components/schemas/Expr"
+        op:
+          type: string
+          enum:
+          - Add
+      x-class: Add
+    BankTransfer:
+      required:
+      - iban
+      - reference
+      - type
+      type: object
+      properties:
+        iban:
+          type: string
+        reference:
+          type: string
+        type:
+          type: string
+          enum:
+          - BankTransfer
+      x-class: BankTransfer
+    Card:
+      required:
+      - brand
+      - last4
+      - type
+      type: object
+      properties:
+        last4:
+          type: string
+        brand:
+          type: string
+        type:
+          type: string
+          enum:
+          - Card
+      x-class: Card
+    Cash:
+      required:
+      - type
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - Cash
+      x-class: Cash
+    Category:
+      required:
+      - children
+      - id
+      - name
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/Category"
+      x-class: Category
+    Expr:
+      discriminator:
+        propertyName: op
+        mapping:
+          Add: "#/components/schemas/Add"
+          Lit: "#/components/schemas/Lit"
+      oneOf:
+      - $ref: "#/components/schemas/Add"
+      - $ref: "#/components/schemas/Lit"
+      x-class: Expr
+    Folder:
+      required:
+      - files
+      - name
+      type: object
+      properties:
+        name:
+          type: string
+        files:
+          type: array
+          items:
+            required:
+            - name
+            type: object
+            properties:
+              name:
+                type: string
+              parent:
+                nullable: true
+                allOf:
+                - $ref: "#/components/schemas/Folder"
+                default: null
+            x-class: FileEntry
+      x-class: Folder
+    GraphNode:
+      required:
+      - children
+      - id
+      - meta
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meta:
+          required:
+          - label
+          - weight
+          type: object
+          properties:
+            label:
+              type: string
+            weight:
+              type: integer
+              format: int32
+          x-class: NodeMeta
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNode"
+      x-class: GraphNode
+    Lit:
+      required:
+      - op
+      - value
+      type: object
+      properties:
+        value:
+          type: integer
+          format: int32
+        op:
+          type: string
+          enum:
+          - Lit
+      x-class: Lit
+    TreeError:
+      required:
+      - causes
+      - code
+      - message
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        causes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TreeError"
+      x-class: TreeError
   securitySchemes:
     basicAuth:
       type: http

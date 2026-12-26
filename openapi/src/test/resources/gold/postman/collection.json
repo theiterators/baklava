@@ -215,6 +215,179 @@
       ]
     },
     {
+      "name" : "Catalog",
+      "item" : [
+        {
+          "name" : "List categories",
+          "request" : {
+            "method" : "GET",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/categories",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "categories"
+              ]
+            },
+            "description" : "The category tree"
+          },
+          "response" : [
+            {
+              "name" : "Top-level categories with their subcategories",
+              "status" : "OK",
+              "code" : 200,
+              "header" : [
+              ],
+              "body" : "[{\"id\":1,\"name\":\"Books\",\"children\":[{\"id\":2,\"name\":\"Fiction\",\"children\":[]},{\"id\":3,\"name\":\"Science\",\"children\":[]}]}]",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name" : "Expressions",
+      "item" : [
+        {
+          "name" : "Get expression",
+          "request" : {
+            "method" : "GET",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/expressions",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "expressions"
+              ]
+            },
+            "description" : "A sample expression tree"
+          },
+          "response" : [
+            {
+              "name" : "An expression that refers to itself through its subtypes",
+              "status" : "OK",
+              "code" : 200,
+              "header" : [
+              ],
+              "body" : "{\"op\":\"Add\",\"left\":{\"op\":\"Lit\",\"value\":1},\"right\":{\"op\":\"Add\",\"left\":{\"op\":\"Lit\",\"value\":2},\"right\":{\"op\":\"Lit\",\"value\":3}}}",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name" : "Graphs",
+      "item" : [
+        {
+          "name" : "Get graph",
+          "request" : {
+            "method" : "GET",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/graphs",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "graphs"
+              ]
+            },
+            "description" : "A graph whose nodes carry metadata, next to folders and files that refer to each other"
+          },
+          "response" : [
+            {
+              "name" : "The graph",
+              "status" : "OK",
+              "code" : 200,
+              "header" : [
+              ],
+              "body" : "{\"root\":{\"id\":1,\"meta\":{\"label\":\"root\",\"weight\":1},\"children\":[{\"id\":2,\"meta\":{\"label\":\"leaf\",\"weight\":2},\"children\":[]}]},\"folder\":{\"name\":\"docs\",\"files\":[{\"name\":\"readme.md\",\"parent\":null}]}}",
+              "_postman_previewlanguage" : "json"
+            },
+            {
+              "name" : "The graph has a cycle",
+              "status" : "Bad Request",
+              "code" : 400,
+              "header" : [
+              ],
+              "body" : "{\"code\":\"INVALID_GRAPH\",\"message\":\"The graph has a cycle\",\"causes\":[{\"code\":\"CYCLE\",\"message\":\"Node 2 points back to node 1\",\"causes\":[]}]}",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name" : "Payments",
+      "item" : [
+        {
+          "name" : "Pay for an order",
+          "request" : {
+            "method" : "POST",
+            "header" : [
+            ],
+            "url" : {
+              "raw" : "{{baseUrl}}/payments",
+              "host" : [
+                "{{baseUrl}}"
+              ],
+              "path" : [
+                "payments"
+              ]
+            },
+            "body" : {
+              "mode" : "raw",
+              "raw" : "{\"orderId\":1001,\"method\":{\"type\":\"Card\",\"last4\":\"4242\",\"brand\":\"visa\"},\"note\":\"Leave at the door\"}",
+              "options" : {
+                "raw" : {
+                  "language" : "json"
+                }
+              }
+            },
+            "auth" : {
+              "type" : "bearer",
+              "bearer" : [
+                {
+                  "key" : "token",
+                  "value" : "{{bearerAuthToken}}",
+                  "type" : "string"
+                }
+              ]
+            },
+            "description" : "Pay for an order with a card, a bank transfer or cash"
+          },
+          "response" : [
+            {
+              "name" : "Card payment accepted",
+              "status" : "Created",
+              "code" : 201,
+              "header" : [
+              ],
+              "body" : "{\"orderId\":1001,\"method\":{\"type\":\"Card\",\"last4\":\"4242\",\"brand\":\"visa\"},\"reference\":98765}",
+              "_postman_previewlanguage" : "json"
+            },
+            {
+              "name" : "Cash payment recorded",
+              "status" : "Created",
+              "code" : 201,
+              "header" : [
+              ],
+              "body" : "{\"orderId\":1002,\"method\":{\"type\":\"Cash\"},\"reference\":\"CASH-1002\"}",
+              "_postman_previewlanguage" : "json"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name" : "Projects",
       "item" : [
         {

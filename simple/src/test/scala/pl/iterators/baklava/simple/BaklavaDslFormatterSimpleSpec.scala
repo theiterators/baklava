@@ -291,6 +291,67 @@ class BaklavaDslFormatterSimpleSpec extends AnyFunSpec with Matchers {
       description = None
     )
 
+  describe("JSON Schema for sum types and recursive types (#141)") {
+
+    it("renders a discriminated sum as oneOf, pinning the tag of each alternative with const") {
+      val json = parser
+        .parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(Schema.derivedSum[Pet](SumEncoding.Discriminator("kind")))))
+        .toTry
+        .get
+      val second = json.hcursor.downField("oneOf").downN(1)
+      json.hcursor.downField("title").as[String] shouldBe Right("Pet")
+      second.downField("title").as[String] shouldBe Right("Dog")
+      second.downField("properties").downField("kind").downField("const").as[String] shouldBe Right("Dog")
+      second.downField("required").as[List[String]].map(_.head) shouldBe Right("kind")
+      second.downField("additionalProperties").as[Boolean] shouldBe Right(false)
+    }
+
+    it("renders a sum without a discriminator as anyOf, since its alternatives may overlap") {
+      val json =
+        parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(Schema.derivedSum[Pet](SumEncoding.Untagged)))).toTry.get.hcursor
+      json.downField("oneOf").succeeded shouldBe false
+      json.downField("anyOf").values.map(_.size) shouldBe Some(2)
+    }
+
+    it("gives recursive types that share a class name a definition each") {
+      val json        = parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(implicitly[Schema[Namesakes]]))).toTry.get.hcursor
+      val definitions = json.downField("definitions")
+      definitions.keys.map(_.toSet) shouldBe Some(Set("Node", "Node2"))
+      val first = json
+        .downField("properties")
+        .downField("first")
+        .downField("properties")
+        .downField("children")
+        .downField("items")
+        .downField("$ref")
+        .as[String]
+        .toOption
+        .get
+        .stripPrefix("#/definitions/")
+      val second = json
+        .downField("properties")
+        .downField("second")
+        .downField("properties")
+        .downField("next")
+        .downField("$ref")
+        .as[String]
+        .toOption
+        .get
+      second should not be s"#/definitions/$first"
+      definitions.downField(first).downField("properties").downField("id").downField("type").as[String] shouldBe Right("integer")
+      definitions.downField(first).downField("properties").downField("children").downField("items").downField("$ref").as[String] shouldBe
+      Right(s"#/definitions/$first")
+    }
+
+    it("puts recursive types in definitions and refers to them with $ref") {
+      val json = parser.parse(generator.jsonSchemaV7(BaklavaSchemaSerializable(implicitly[Schema[Folder]]))).toTry.get.hcursor
+      json.downField("properties").downField("folders").downField("items").downField("$ref").as[String] shouldBe
+      Right("#/definitions/Folder")
+      json.downField("definitions").downField("Folder").downField("properties").downField("name").downField("type").as[String] shouldBe
+      Right("string")
+    }
+  }
+
   private def objectSchema(props: Map[String, BaklavaSchemaSerializable]): BaklavaSchemaSerializable =
     BaklavaSchemaSerializable(
       className = "Obj",
@@ -337,3 +398,18 @@ class BaklavaDslFormatterSimpleSpec extends AnyFunSpec with Matchers {
       )
     )
 }
+
+sealed trait Pet
+final case class Cat(name: String) extends Pet
+final case class Dog(name: String) extends Pet
+final case class Folder(name: String, folders: List[Folder])
+
+object namesakeV1 {
+  final case class Node(id: Int, children: List[Node])
+}
+
+object namesakeV2 {
+  final case class Node(label: String, next: Option[Node])
+}
+
+final case class Namesakes(first: namesakeV1.Node, second: namesakeV2.Node)

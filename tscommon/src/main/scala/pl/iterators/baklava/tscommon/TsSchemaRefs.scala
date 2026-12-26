@@ -11,10 +11,30 @@ object TsSchemaRefs {
 
   def collectObjectNodes(schema: BaklavaSchemaSerializable): Seq[BaklavaSchemaSerializable] = {
     val children =
-      schema.properties.values.toSeq ++ schema.items.toSeq ++ schema.additionalPropertiesSchema.toSeq
-    val self =
-      if (schema.`type` == SchemaType.ObjectType && schema.properties.nonEmpty) Seq(schema) else Seq.empty
+      schema.properties.values.toSeq ++ schema.items.toSeq ++ schema.additionalPropertiesSchema.toSeq ++ schema.oneOf
+    val isNamedSum = schema.oneOf.nonEmpty && schema.className.nonEmpty
+    val self       =
+      if (schema.ref.isEmpty && ((schema.`type` == SchemaType.ObjectType && schema.properties.nonEmpty) || isNamedSum)) Seq(schema)
+      else Seq.empty
     self ++ children.flatMap(collectObjectNodes)
+  }
+
+  def containsRef(schema: BaklavaSchemaSerializable): Boolean =
+    schema.ref.isDefined ||
+      (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).exists(containsRef)
+
+  private def refNames(schema: BaklavaSchemaSerializable): Seq[String] =
+    schema.ref.toSeq ++ (schema.properties.values ++ schema.items ++ schema.additionalPropertiesSchema ++ schema.oneOf).flatMap(refNames)
+
+  def classRefs(refs: Map[BaklavaSchemaSerializable, String]): Map[String, String] = {
+    val targets = refs.keys.toSeq.flatMap(refNames).toSet
+    targets.toSeq.flatMap { target =>
+      refs.toSeq
+        .filter { case (schema, _) => schema.ref.isEmpty && schema.key == target }
+        .sortBy { case (schema, name) => (!(schema.required && !schema.nullable), name) }
+        .headOption
+        .map { case (_, name) => target -> name }
+    }.toMap
   }
 
   private val genericClassNames = Set("Object", "Map", "Option", "Some", "None", "List", "Seq", "Vector", "Set")
@@ -25,6 +45,11 @@ object TsSchemaRefs {
       .filterNot(genericClassNames.contains)
       .map(n => n.head.toLower.toString + n.tail + "Schema")
 
+  private def sanitizedName(schema: BaklavaSchemaSerializable): Option[String] =
+    Some(schema.className.filter(c => c.isLetterOrDigit && c < 128).dropWhile(!_.isLetter))
+      .filter(_.nonEmpty)
+      .map(n => n.head.toLower.toString + n.tail + "Schema")
+
   /** `rendered` is every schema the formatter will emit (bodies, responses, error data — nested occurrences included). `definitionOf`
     * renders a schema standalone and is used only for deterministic collision ordering and hash suffixes.
     */
@@ -32,9 +57,13 @@ object TsSchemaRefs {
       rendered: Seq[BaklavaSchemaSerializable],
       definitionOf: BaklavaSchemaSerializable => String
   ): Map[BaklavaSchemaSerializable, String] = {
-    val hoistable = rendered.flatMap(collectObjectNodes).distinct
-    val named     = hoistable.flatMap(s => hoistableName(s).map(_ -> s))
-    named
+    val hoistable   = rendered.flatMap(collectObjectNodes).distinct
+    val definitions = hoistable.map(asDefinition).distinct
+    val targets     = rendered.flatMap(refNames).toSet
+    val named       = definitions.flatMap { s =>
+      hoistableName(s).orElse(if (targets.contains(s.key)) sanitizedName(s) else None).map(_ -> s)
+    }
+    val nameOfDefined = named
       .groupBy(_._1)
       .toSeq
       .flatMap { case (name, entries) =>
@@ -45,7 +74,11 @@ object TsSchemaRefs {
         }
       }
       .toMap
+    hoistable.flatMap(schema => nameOfDefined.get(asDefinition(schema)).map(schema -> _)).toMap
   }
+
+  private def asDefinition(schema: BaklavaSchemaSerializable): BaklavaSchemaSerializable =
+    schema.copy(required = true, nullable = false, default = None)
 
   /** name → hoisted names its definition references directly. `definitionWithRefs` must render the schema while reporting each refs-map
     * hit to the callback (the formatters' recording renderer does exactly this).
@@ -92,13 +125,21 @@ object TsSchemaRefs {
   def schemasFileContent(
       refs: Map[BaklavaSchemaSerializable, String],
       definitionWithRefs: BaklavaSchemaSerializable => String,
-      importLines: Seq[String] = Seq.empty
+      importLines: Seq[String]
+  ): String = schemasFileContent(refs, definitionWithRefs, importLines, (_: BaklavaSchemaSerializable, _: String) => None)
+
+  def schemasFileContent(
+      refs: Map[BaklavaSchemaSerializable, String],
+      definitionWithRefs: BaklavaSchemaSerializable => String,
+      importLines: Seq[String] = Seq.empty,
+      explicitType: (BaklavaSchemaSerializable, String) => Option[String] = (_, _) => None
   ): String = {
-    val remaining = scala.collection.mutable.LinkedHashMap.from(refs.toSeq.sortBy(_._2))
-    val ordered   = scala.collection.mutable.ListBuffer.empty[(BaklavaSchemaSerializable, String)]
+    val definitions = refs.toSeq.map { case (schema, name) => asDefinition(schema) -> name }.distinct
+    val remaining   = scala.collection.mutable.LinkedHashMap.from(definitions.sortBy(_._2))
+    val ordered     = scala.collection.mutable.ListBuffer.empty[(BaklavaSchemaSerializable, String)]
     while (remaining.nonEmpty) {
       val ready = remaining.filter { case (schema, _) =>
-        collectObjectNodes(schema).filterNot(_ == schema).forall(n => !remaining.contains(n))
+        collectObjectNodes(schema).map(asDefinition).filterNot(_ == schema).forall(n => !remaining.contains(n))
       }
       ready.foreach { entry =>
         ordered += entry
@@ -107,7 +148,12 @@ object TsSchemaRefs {
     }
     val defs = ordered
       .map { case (schema, name) =>
-        s"export const $name = ${definitionWithRefs(schema)};\nexport type ${typeNameOf(name)} = z.infer<typeof $name>;"
+        explicitType(schema, name) match {
+          case Some(tsType) =>
+            s"export type ${typeNameOf(name)} = $tsType;\nexport const $name: z.ZodType<${typeNameOf(name)}> = ${definitionWithRefs(schema)};"
+          case None =>
+            s"export const $name = ${definitionWithRefs(schema)};\nexport type ${typeNameOf(name)} = z.infer<typeof $name>;"
+        }
       }
       .mkString("\n\n")
     val imports = ("import { z } from \"zod\";" +: importLines).mkString("\n")
